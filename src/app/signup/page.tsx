@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Award, ArrowRight, ShieldCheck, Check, Sparkles, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { api, ApiError, isDemoAuthEnabled, tokenStorage } from "@/lib/api-client";
+import { api, ApiError, isDemoAuthEnabled, tokenStorage, warmBackend } from "@/lib/api-client";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -16,6 +16,10 @@ export default function SignupPage() {
   const [orgType, setOrgType] = useState("University / College");
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    warmBackend();
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

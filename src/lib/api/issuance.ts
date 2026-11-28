@@ -1,4 +1,4 @@
-import { API_BASE_URL, apiRequest } from "./client";
+import { apiRequest, getClientApiBaseUrl } from "./client";
 import { templatesApi } from "./templates";
 import { IssuanceJob, IssuanceJobStatus, CreateJobPayload, PaginatedResponse } from "@/types";
 
@@ -95,7 +95,7 @@ export const issuanceApi = {
     apiRequest(`/api/v1/issuance-jobs/${encodeURIComponent(id)}/zip`),
 
   getDownloadUrl: (id: string) =>
-    `${API_BASE_URL}/api/v1/issuance-jobs/${encodeURIComponent(id)}/zip/download`,
+    `${getClientApiBaseUrl()}/api/v1/issuance-jobs/${encodeURIComponent(id)}/zip/download`,
 
   getZipUrl: (id: string) => issuanceApi.getDownloadUrl(id),
 };

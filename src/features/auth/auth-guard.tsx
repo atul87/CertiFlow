@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { api, tokenStorage, orgStorage, isDemoAuthEnabled } from "@/lib/api-client";
+import { api, tokenStorage, orgStorage, isDemoAuthEnabled, warmBackend } from "@/lib/api-client";
 
 export interface AuthUser {
   id: string;
@@ -74,6 +74,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [isAppRoute, isAuthRoute]);
 
   useEffect(() => {
+    warmBackend();
     refreshUser();
   }, [refreshUser]);
 

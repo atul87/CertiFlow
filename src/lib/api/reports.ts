@@ -1,4 +1,4 @@
-import { API_BASE_URL, apiRequest } from "./client";
+import { apiRequest, getClientApiBaseUrl } from "./client";
 import { Report, ReportType, CreateReportPayload, PaginatedResponse } from "@/types";
 
 const UI_TO_BACKEND_REPORT_TYPE: Record<ReportType, string> = {
@@ -72,5 +72,5 @@ export const reportsApi = {
   delete: (id: string) =>
     apiRequest(`/api/v1/reports/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
-  getDownloadUrl: (id: string) => `${API_BASE_URL}/api/v1/reports/${encodeURIComponent(id)}/download`,
+  getDownloadUrl: (id: string) => `${getClientApiBaseUrl()}/api/v1/reports/${encodeURIComponent(id)}/download`,
 };

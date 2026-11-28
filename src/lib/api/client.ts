@@ -6,6 +6,54 @@
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
+const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "0.0.0.0"]);
+
+/**
+ * Determine whether the configured backend API URL is cross-site relative to
+ * the browser's current hostname. Cross-site browser deployments route through
+ * the same-origin /api/v1 Next.js proxy so HttpOnly & CSRF cookies stay first-party.
+ */
+export function isCrossSiteApi(targetBaseUrl: string, currentHostname: string): boolean {
+  if (!targetBaseUrl || !currentHostname) return false;
+  try {
+    const apiHost = new URL(targetBaseUrl).hostname;
+    if (LOCAL_HOSTNAMES.has(apiHost) && LOCAL_HOSTNAMES.has(currentHostname)) {
+      return false;
+    }
+    return apiHost !== currentHostname;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolve the base URL used by browser requests. Returns empty string on
+ * cross-site origins so requests use the same-origin /api/v1 proxy.
+ */
+export function getClientApiBaseUrl(): string {
+  if (typeof window !== "undefined") {
+    if (isCrossSiteApi(API_BASE_URL, window.location.hostname)) {
+      return "";
+    }
+  }
+  return API_BASE_URL;
+}
+
+let backendWarmed = false;
+
+/**
+ * Best-effort non-blocking ping to wake sleeping free-tier backend instances
+ * while the user views auth or verification screens.
+ */
+export function warmBackend(): void {
+  if (typeof window === "undefined" || backendWarmed) return;
+  if (!isCrossSiteApi(API_BASE_URL, window.location.hostname)) return;
+  backendWarmed = true;
+  fetch(`${API_BASE_URL}/health`, { mode: "cors", cache: "no-store" }).catch(() => {
+    backendWarmed = false;
+  });
+}
+
 export const isDemoAuthEnabled = (): boolean =>
   process.env.NEXT_PUBLIC_ALLOW_DEMO_AUTH === "true";
 
@@ -100,7 +148,7 @@ async function tryRefreshToken(): Promise<boolean> {
       if (csrf) {
         headers["X-CSRF-Token"] = csrf;
       }
-      const res = await fetch(`${API_BASE_URL}/api/v1/auth/refresh`, {
+      const res = await fetch(`${getClientApiBaseUrl()}/api/v1/auth/refresh`, {
         method: "POST",
         headers,
         credentials: "include",
@@ -126,7 +174,8 @@ export async function apiRequest<T = any>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<T> {
-  const url = `${API_BASE_URL}${endpoint.startsWith("/") ? "" : "/"}${endpoint}`;
+  const baseUrl = getClientApiBaseUrl();
+  const url = `${baseUrl}${endpoint.startsWith("/") ? "" : "/"}${endpoint}`;
   const headers = new Headers(options.headers || {});
   const method = (options.method || "GET").toUpperCase();
 

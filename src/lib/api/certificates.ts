@@ -1,4 +1,4 @@
-import { API_BASE_URL, apiRequest, getCsrfToken, orgStorage } from "./client";
+import { apiRequest, getClientApiBaseUrl, getCsrfToken, orgStorage } from "./client";
 import { Certificate, CertificateStatus, CertificateTimelineEvent, PaginatedResponse } from "@/types";
 
 export function normalizeCertificate(c: any): Certificate {
@@ -21,7 +21,7 @@ export function normalizeCertificate(c: any): Certificate {
     template_name: c.template_name || c.template_snapshot?.name,
     job_id: c.issuance_job_id || c.job_id,
     sha256_hash: c.sha256_hash || c.file?.sha256,
-    pdf_url: `${API_BASE_URL}/api/v1/certificates/${c.id}/pdf`,
+    pdf_url: `${getClientApiBaseUrl()}/api/v1/certificates/${c.id}/pdf`,
     issuer_name: c.issuer_name,
     metadata: c.metadata || c.data || {},
     revoked_at: c.revoked_at,
@@ -95,7 +95,7 @@ export const certificatesApi = {
   getIntegrity: (id: string) =>
     apiRequest<Record<string, any>>(`/api/v1/certificates/${encodeURIComponent(id)}/integrity`),
 
-  getPdfUrl: (id: string) => `${API_BASE_URL}/api/v1/certificates/${encodeURIComponent(id)}/pdf`,
+  getPdfUrl: (id: string) => `${getClientApiBaseUrl()}/api/v1/certificates/${encodeURIComponent(id)}/pdf`,
 
   downloadPdf: async (id: string, filename = `certificate-${id}.pdf`) => {
     const headers: Record<string, string> = {};

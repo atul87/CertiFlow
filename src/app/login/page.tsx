@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { Award, ArrowRight, ShieldCheck, AlertCircle, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { api, ApiError, tokenStorage, orgStorage, isDemoAuthEnabled } from "@/lib/api-client";
+import { api, ApiError, tokenStorage, orgStorage, isDemoAuthEnabled, warmBackend } from "@/lib/api-client";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -12,6 +12,10 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const demoEnabled = isDemoAuthEnabled();
+
+  useEffect(() => {
+    warmBackend();
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

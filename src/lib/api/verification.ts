@@ -1,4 +1,4 @@
-import { API_BASE_URL, apiRequest } from "./client";
+import { apiRequest, getClientApiBaseUrl } from "./client";
 import { VerificationResult } from "@/types";
 
 export const verificationApi = {
@@ -18,7 +18,7 @@ export const verificationApi = {
     apiRequest<VerificationResult>(`/api/v1/public/verify/${encodeURIComponent(code)}`),
 
   getPublicDownloadUrl: (code: string) =>
-    `${API_BASE_URL}/api/v1/public/certificates/${encodeURIComponent(code)}/download`,
+    `${getClientApiBaseUrl()}/api/v1/public/certificates/${encodeURIComponent(code)}/download`,
 
   getVC: (id: string) =>
     apiRequest<any>(`/api/v1/public/credentials/${encodeURIComponent(id)}`),
