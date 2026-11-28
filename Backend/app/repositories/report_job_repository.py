@@ -127,3 +127,13 @@ class ReportJobRepository:
             return_document=ReturnDocument.AFTER,
         )
         return cls._serialize(doc) if doc else None
+
+    @classmethod
+    async def delete_by_id(cls, job_id: str, organization_id: str) -> Optional[Dict[str, Any]]:
+        try:
+            jid = ObjectId(job_id)
+            oid = ObjectId(organization_id)
+        except Exception:
+            return None
+        doc = await cls._collection().find_one_and_delete({"_id": jid, "organization_id": oid})
+        return cls._serialize(doc) if doc else None

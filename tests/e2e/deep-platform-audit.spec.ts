@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { API_URL, createLiveSession, injectLiveSession } from "./helpers/auth";
 
 test.describe("Deep Platform Comprehensive Audit", () => {
   test.setTimeout(120000);
@@ -15,15 +16,15 @@ test.describe("Deep Platform Comprehensive Audit", () => {
 
   test("1. Comprehensive Audit: All Public Marketing Pages & Legal Pages", async ({ page }) => {
     const publicRoutes = [
-      { path: "/", titleMatcher: /CertiFlow/i, headingMatcher: /personalized certificates|CertiFlow/i },
-      { path: "/about", titleMatcher: /About|CertiFlow/i, headingMatcher: /About|Mission|CertiFlow/i },
-      { path: "/contact", titleMatcher: /Contact|CertiFlow/i, headingMatcher: /Contact|Get in touch/i },
-      { path: "/pricing", titleMatcher: /Pricing|CertiFlow/i, headingMatcher: /Pricing|Plans/i },
-      { path: "/privacy", titleMatcher: /Privacy|CertiFlow/i, headingMatcher: /Privacy/i },
-      { path: "/terms", titleMatcher: /Terms|CertiFlow/i, headingMatcher: /Terms/i },
-      { path: "/security", titleMatcher: /Security|CertiFlow/i, headingMatcher: /Security/i },
-      { path: "/resources", titleMatcher: /Resources|CertiFlow/i, headingMatcher: /Resources|Guides|Documentation/i },
-      { path: "/templates", titleMatcher: /Templates|CertiFlow/i, headingMatcher: /Templates/i },
+      { path: "/", titleMatcher: /CertiFlow/i },
+      { path: "/about", titleMatcher: /About|CertiFlow/i },
+      { path: "/contact", titleMatcher: /Contact|CertiFlow/i },
+      { path: "/pricing", titleMatcher: /Pricing|CertiFlow/i },
+      { path: "/privacy", titleMatcher: /Privacy|CertiFlow/i },
+      { path: "/terms", titleMatcher: /Terms|CertiFlow/i },
+      { path: "/security", titleMatcher: /Security|CertiFlow/i },
+      { path: "/resources", titleMatcher: /Resources|CertiFlow/i },
+      { path: "/templates", titleMatcher: /Templates|CertiFlow/i },
     ];
 
     for (const route of publicRoutes) {
@@ -39,36 +40,30 @@ test.describe("Deep Platform Comprehensive Audit", () => {
     await page.goto("/");
     await page.waitForLoadState("networkidle");
 
-    // Test Pricing Toggle
     const pricingSection = page.locator("#pricing");
     if (await pricingSection.isVisible()) {
       await pricingSection.scrollIntoViewIfNeeded();
       const annualToggle = page.getByRole("button", { name: /Yearly|Annual/i }).first();
       if (await annualToggle.isVisible()) {
         await annualToggle.click();
-        await page.waitForTimeout(300);
+        await page.waitForTimeout(200);
       }
     }
 
-    // Test Interactive Demo Recipient Switch
     const demo = page.locator("#demo");
     if (await demo.isVisible()) {
       await demo.scrollIntoViewIfNeeded();
       const recipientButtons = page.locator("#demo button");
-      const count = await recipientButtons.count();
-      if (count > 0) {
+      if ((await recipientButtons.count()) > 0) {
         await recipientButtons.first().click();
-        await page.waitForTimeout(200);
+        await page.waitForTimeout(150);
       }
     }
   });
 
-  test("3. Comprehensive Audit: All Authenticated SaaS Dashboard Routes", async ({ page }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem("certiflow_access_token", "test_jwt_session_token");
-      localStorage.setItem("certiflow_demo_mode", "true");
-      localStorage.setItem("certiflow_org_id", "org_default_01");
-    });
+  test("3. Comprehensive Audit: All Authenticated SaaS Dashboard Routes (Real Session)", async ({ page, request }) => {
+    const session = await createLiveSession(request, { createTemplate: true, createCertificate: true });
+    await injectLiveSession(page, session);
 
     const saasRoutes = [
       { path: "/app", expectedText: "Welcome back" },
@@ -90,28 +85,56 @@ test.describe("Deep Platform Comprehensive Audit", () => {
     for (const route of saasRoutes) {
       await page.goto(route.path);
       await page.waitForLoadState("domcontentloaded");
-      await expect(page.getByText(new RegExp(route.expectedText, "i")).first()).toBeVisible({ timeout: 10000 });
+      await expect(page.getByText(new RegExp(route.expectedText, "i")).first()).toBeVisible({ timeout: 15000 });
     }
   });
 
-  test("4. Comprehensive Audit: Verification Edge Cases", async ({ page }) => {
-    // 1. Valid Certificate
-    await page.goto("/verify/CERT-AF72K9");
-    await page.waitForLoadState("domcontentloaded");
-    await expect(page.getByText(/Verified Authentic/i).first()).toBeVisible({ timeout: 10000 });
+  test("4. Comprehensive Audit: Live Certificate Verification, Download, Revocation & Invalid Rejection", async ({ page, request }) => {
+    const session = await createLiveSession(request, {
+      createTemplate: true,
+      createCertificate: true,
+      recipientName: "Priya Verification E2E",
+      programName: "Applied Cryptography Cohort",
+    });
+    const cert = session.certificate!;
 
-    // 2. Non-existent Certificate ID
+    // 1. Valid live certificate
+    await page.goto(`/verify/${encodeURIComponent(cert.verification_code)}`);
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByText(/Verified Authentic/i).first()).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText("Priya Verification E2E").first()).toBeVisible();
+
+    const dlBtn = page.getByRole("button", { name: /Download Verified PDF/i });
+    await expect(dlBtn).toBeEnabled();
+
+    // Verify public download endpoint serves genuine PDF bytes
+    const pdfResp = await request.get(`${API_URL}/api/v1/public/certificates/${encodeURIComponent(cert.verification_code)}/download`);
+    expect(pdfResp.status()).toBe(200);
+    const pdfBuf = await pdfResp.body();
+    expect(pdfBuf.subarray(0, 4).toString()).toBe("%PDF");
+
+    // 2. Revoke certificate & verify revoked status reflected
+    const revResp = await request.post(`${API_URL}/api/v1/certificates/${cert.id}/revoke`, {
+      headers: {
+        Authorization: `Bearer ${session.accessToken}`,
+        "X-Organization-Id": session.orgId,
+      },
+      data: { reason: "Audit revocation test" },
+    });
+    expect(revResp.ok()).toBeTruthy();
+
+    await page.reload();
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByText(/Revoked/i).first()).toBeVisible({ timeout: 15000 });
+
+    // 3. Non-existent ID must fail closed
     await page.goto("/verify/CERT-TOTALLY-INVALID-9999");
-    await page.waitForLoadState("domcontentloaded");
-    // Should show unverified or invalid message without crashing
-    const invalidNotice = page.getByText(/Invalid|Not Found|Unverified|Verification Failed|Revoked/i).first();
-    await expect(invalidNotice).toBeVisible({ timeout: 10000 });
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByText(/Certificate Not Found|Verification Failed|Unable to Verify/i).first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Verified Authentic/i)).toHaveCount(0);
   });
 
   test("5. Comprehensive Audit: Verify Zero Uncaught JavaScript Runtime Errors", async () => {
-    if (uncaughtPageErrors.length > 0) {
-      console.error("Uncaught Page Errors Logged:", uncaughtPageErrors);
-    }
-    expect(uncaughtPageErrors.length).toBe(0);
+    expect(uncaughtPageErrors).toEqual([]);
   });
 });

@@ -44,3 +44,12 @@ class ResetPasswordResponse(BaseModel):
 
 class ReauthRequest(BaseModel):
     password: str = Field(..., min_length=1, description="Current user password for confirmation")
+
+
+class UpdateProfileRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=100, description="Updated full name")
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1, description="Current account password")
+    new_password: str = Field(..., min_length=8, max_length=128, description="New password (min 8 chars)")

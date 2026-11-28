@@ -24,8 +24,11 @@ import {
   ExternalLink,
   ChevronRight,
 } from "lucide-react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { api } from "@/lib/api-client";
+import { api, tokenStorage } from "@/lib/api-client";
+import { useAuth } from "@/features/auth/auth-guard";
+import { useOrganization } from "@/features/organization/organization-context";
 
 function Skeleton({ className = "" }: { className?: string }) {
   return <div className={`animate-pulse bg-gray-100 rounded-lg ${className}`} />;
@@ -44,8 +47,13 @@ const TABS: { id: SettingsTab; label: string; icon: React.ComponentType<{ classN
 
 // ─── Save toast ───────────────────────────────────────────────────────────────
 function SaveToast({ show }: { show: boolean }) {
+  if (!show) return null;
   return (
-    <div className={`fixed bottom-6 right-6 z-50 flex items-center gap-2.5 bg-gray-900 text-white text-[13px] font-semibold px-4 py-3 rounded-2xl shadow-xl transition-all duration-300 ${show ? "opacity-100 translate-y-0" : "opacity-0 translate-y-2 pointer-events-none"}`}>
+    <div
+      role="status"
+      aria-live="polite"
+      className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 bg-gray-900 text-white text-[13px] font-semibold px-4 py-3 rounded-2xl shadow-xl"
+    >
       <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
       Settings saved successfully
     </div>
@@ -108,33 +116,46 @@ function Toggle({ label, description, checked, onChange }: {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+interface SessionItem {
+  id: string;
+  device: string;
+  ip: string;
+  location: string;
+  last_active: string;
+  current: boolean;
+}
+
 export default function SettingsPage() {
+  const { refreshUser } = useAuth();
+  const { refreshOrganizations } = useOrganization();
   const [tab, setTab] = useState<SettingsTab>("profile");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [showSaved, setShowSaved] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [showCurrentPw, setShowCurrentPw] = useState(false);
   const [showNewPw, setShowNewPw] = useState(false);
 
   // Profile state
   const [profile, setProfile] = useState({
-    name: "Atul Kumar",
-    email: "atul@certiflow.io",
-    phone: "+91 98765 43210",
-    location: "Bengaluru, India",
-    bio: "Founder at CertiFlow. Building digital credential infrastructure.",
+    name: "",
+    email: "",
+    phone: "",
+    location: "",
+    bio: "",
     avatar_url: "",
   });
 
   // Organization state
   const [org, setOrg] = useState({
-    name: "CertiFlow Inc.",
-    slug: "certiflow",
-    website: "https://certiflow.io",
-    description: "Digital certificate and credential issuance platform.",
-    contact_email: "hello@certiflow.io",
+    name: "",
+    slug: "",
+    website: "",
+    description: "",
+    contact_email: "",
     logo_url: "",
-    domain: "certiflow.io",
+    domain: "",
   });
 
   // Notification prefs
@@ -153,10 +174,7 @@ export default function SettingsPage() {
 
   // Security
   const [passwords, setPasswords] = useState({ current: "", new: "", confirm: "" });
-  const [sessions] = useState([
-    { id: "s1", device: "Chrome · macOS", ip: "103.x.x.x", location: "Bengaluru, IN", last_active: "2026-09-29T17:55:00.000Z", current: true },
-    { id: "s2", device: "Safari · iOS 17", ip: "14.x.x.x", location: "Mumbai, IN", last_active: "2026-09-27T10:00:00.000Z", current: false },
-  ]);
+  const [sessions, setSessions] = useState<SessionItem[]>([]);
 
   // Appearance
   const [appearance, setAppearance] = useState({
@@ -167,17 +185,208 @@ export default function SettingsPage() {
   });
 
   useEffect(() => {
-    setLoading(true);
-    setTimeout(() => setLoading(false), 400);
+    let active = true;
+    const loadSettings = async () => {
+      setLoading(true);
+      setErrorMsg(null);
+      if (tokenStorage.isDemoMode()) {
+        if (!active) return;
+        setProfile({
+          name: "Demo Admin",
+          email: "demo@certiflow.io",
+          phone: "+91 98765 43210",
+          location: "Bengaluru, India",
+          bio: "Demo workspace administrator.",
+          avatar_url: "",
+        });
+        setOrg({
+          name: "Demo Workspace",
+          slug: "demo-workspace",
+          website: "https://certiflow.io",
+          description: "Digital certificate and credential issuance platform.",
+          contact_email: "hello@certiflow.io",
+          logo_url: "",
+          domain: "certiflow.io",
+        });
+        setSessions([
+          { id: "s1", device: "Browser Session", ip: "127.0.0.1", location: "Local", last_active: new Date().toISOString(), current: true },
+        ]);
+        setLoading(false);
+        return;
+      }
+
+      try {
+        const [meRes, orgRes, sessRes] = await Promise.allSettled([
+          api.auth.me(),
+          api.organizations.getMe(),
+          api.auth.listSessions(),
+        ]);
+        if (!active) return;
+
+        if (meRes.status === "fulfilled" && meRes.value?.user) {
+          const u: any = meRes.value.user;
+          setProfile({
+            name: u.name || "",
+            email: u.email || "",
+            phone: u.phone || "",
+            location: u.location || "",
+            bio: u.bio || "",
+            avatar_url: u.avatar_url || "",
+          });
+        }
+        if (orgRes.status === "fulfilled" && orgRes.value) {
+          const o: any = orgRes.value;
+          setOrg({
+            name: o.name || "",
+            slug: o.slug || "",
+            website: o.website || "",
+            description: o.description || "",
+            contact_email: o.contact_email || "",
+            logo_url: o.logo_url || "",
+            domain: o.domain || "",
+          });
+        }
+        if (sessRes.status === "fulfilled" && Array.isArray(sessRes.value)) {
+          setSessions(
+            sessRes.value.map((s, idx) => ({
+              id: s.id,
+              device: s.user_agent ? s.user_agent.slice(0, 48) : "Authenticated Session",
+              ip: s.ip_address || "Unknown IP",
+              location: "Active Session",
+              last_active: s.created_at,
+              current: idx === 0,
+            }))
+          );
+        }
+        try {
+          const savedNotif = localStorage.getItem("certiflow_notif_prefs");
+          if (savedNotif) setNotifPrefs(prev => ({ ...prev, ...JSON.parse(savedNotif) }));
+          const savedApp = localStorage.getItem("certiflow_appearance");
+          if (savedApp) setAppearance(prev => ({ ...prev, ...JSON.parse(savedApp) }));
+        } catch {
+          // ignore localStorage read failures
+        }
+      } catch (err) {
+        if (active) {
+          setErrorMsg(err instanceof Error ? err.message : "Failed to load account settings.");
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    loadSettings();
+    return () => { active = false; };
   }, []);
+
+  const flashSaved = () => {
+    setShowSaved(true);
+    setTimeout(() => setShowSaved(false), 3000);
+  };
 
   const save = useCallback(async () => {
     setSaving(true);
-    await new Promise(r => setTimeout(r, 600));
-    setSaving(false);
-    setShowSaved(true);
-    setTimeout(() => setShowSaved(false), 3000);
-  }, []);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      if (!tokenStorage.isDemoMode()) {
+        if (tab === "profile") {
+          await api.auth.updateProfile({ name: profile.name.trim() });
+          await refreshUser();
+        } else if (tab === "organization") {
+          await api.organizations.update({ name: org.name.trim() });
+          await refreshOrganizations();
+        } else if (tab === "notifications") {
+          localStorage.setItem("certiflow_notif_prefs", JSON.stringify(notifPrefs));
+        } else if (tab === "appearance") {
+          localStorage.setItem("certiflow_appearance", JSON.stringify(appearance));
+        }
+      }
+      flashSaved();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to save settings.");
+    } finally {
+      setSaving(false);
+    }
+  }, [tab, profile.name, org.name, notifPrefs, appearance, refreshUser, refreshOrganizations]);
+
+  const handlePasswordUpdate = async () => {
+    if (!passwords.current || !passwords.new || passwords.new !== passwords.confirm) {
+      setErrorMsg("Enter your current password and make sure new passwords match.");
+      return;
+    }
+    setSaving(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      if (!tokenStorage.isDemoMode()) {
+        await api.auth.changePassword({
+          current_password: passwords.current,
+          new_password: passwords.new,
+        });
+      }
+      setPasswords({ current: "", new: "", confirm: "" });
+      flashSaved();
+      setStatusMsg("Password updated.");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to change password.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRevokeSession = async (sessionId: string) => {
+    setErrorMsg(null);
+    try {
+      if (!tokenStorage.isDemoMode()) {
+        await api.auth.revokeSession(sessionId);
+      }
+      setSessions(prev => prev.filter(s => s.id !== sessionId));
+      setStatusMsg("Session revoked.");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to revoke session.");
+    }
+  };
+
+  const handleRevokeOtherSessions = async () => {
+    setErrorMsg(null);
+    try {
+      if (!tokenStorage.isDemoMode()) {
+        await api.auth.revokeOtherSessions();
+      }
+      setSessions(prev => prev.filter(s => s.current));
+      setStatusMsg("All other sessions signed out.");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to sign out other sessions.");
+    }
+  };
+
+  const handleExportData = async () => {
+    setErrorMsg(null);
+    try {
+      const [certsRes, tmplRes] = await Promise.all([
+        api.certificates.list({ limit: 100 }).catch(() => ({ items: [] })),
+        api.templates.list({ limit: 100 }).catch(() => ({ items: [] })),
+      ]);
+      const payload = {
+        exported_at: new Date().toISOString(),
+        organization: org,
+        templates: (tmplRes as any)?.items || [],
+        certificates: (certsRes as any)?.items || [],
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `certiflow-workspace-export-${org.slug || "data"}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setStatusMsg("Workspace data export downloaded.");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to export organization data.");
+    }
+  };
 
   const relTime = (iso: string) => {
     const d = (Date.now() - new Date(iso).getTime()) / 1000;
@@ -215,6 +424,19 @@ export default function SettingsPage() {
 
       {/* ── Content ───────────────────────────────────────────────── */}
       <div className="flex-1 overflow-y-auto p-6 lg:p-8 space-y-5 max-w-2xl">
+        {errorMsg && (
+          <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-[13px] text-red-700 flex items-center justify-between">
+            <span>{errorMsg}</span>
+            <button onClick={() => setErrorMsg(null)} className="text-[12px] font-semibold hover:underline">Dismiss</button>
+          </div>
+        )}
+        {statusMsg && (
+          <div className="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-[13px] text-emerald-700 flex items-center justify-between">
+            <span>{statusMsg}</span>
+            <button onClick={() => setStatusMsg(null)} className="text-[12px] font-semibold hover:underline">Dismiss</button>
+          </div>
+        )}
+        {loading && <Skeleton className="h-24 w-full" />}
 
         {/* ── Profile ── */}
         {tab === "profile" && (
@@ -224,7 +446,7 @@ export default function SettingsPage() {
                 {/* Avatar */}
                 <div className="flex items-center gap-4 mb-5">
                   <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-indigo-400 to-purple-500 flex items-center justify-center text-white text-2xl font-bold shrink-0">
-                    {profile.name[0]}
+                    {(profile.name || "U")[0].toUpperCase()}
                   </div>
                   <div>
                     <button className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--color-primary)] hover:underline">
@@ -358,7 +580,7 @@ export default function SettingsPage() {
                   </div>
                 ))}
                 <div className="pt-1">
-                  <Button onClick={save} loading={saving} disabled={!passwords.new || passwords.new !== passwords.confirm} className="w-full sm:w-auto justify-center">
+                  <Button onClick={handlePasswordUpdate} loading={saving} disabled={!passwords.current || !passwords.new || passwords.new !== passwords.confirm} className="w-full sm:w-auto justify-center">
                     <Lock className="w-3.5 h-3.5 mr-1.5" />Update Password
                   </Button>
                 </div>
@@ -371,29 +593,35 @@ export default function SettingsPage() {
                   <p className="text-[13px] font-semibold text-[var(--color-text)]">Authenticator App</p>
                   <p className="text-[12px] text-[var(--color-text-tertiary)] mt-0.5">Use Google Authenticator or 1Password to generate codes</p>
                 </div>
-                <button className="px-3.5 py-2 rounded-xl bg-[var(--color-primary)] text-white text-[13px] font-semibold hover:bg-[var(--color-primary-dark)] transition-colors">
-                  Enable 2FA
-                </button>
+                <span className="text-[12px] font-semibold text-[var(--color-text-tertiary)] bg-gray-100 px-3 py-1.5 rounded-lg">
+                  Coming soon
+                </span>
               </div>
             </Section>
 
             <Section title="Active Sessions" description="Manage devices where you're logged in">
               <div className="space-y-3">
-                {sessions.map(s => (
-                  <div key={s.id} className="flex items-center justify-between gap-4 p-3 rounded-xl border border-[var(--color-border)] hover:bg-gray-50/50">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <p className="text-[13px] font-semibold text-[var(--color-text)]">{s.device}</p>
-                        {s.current && <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-full">CURRENT</span>}
+                {sessions.length === 0 ? (
+                  <p className="text-[13px] text-[var(--color-text-secondary)]">No active sessions recorded.</p>
+                ) : (
+                  sessions.map(s => (
+                    <div key={s.id} className="flex items-center justify-between gap-4 p-3 rounded-xl border border-[var(--color-border)] hover:bg-gray-50/50">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <p className="text-[13px] font-semibold text-[var(--color-text)]">{s.device}</p>
+                          {s.current && <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-full">CURRENT</span>}
+                        </div>
+                        <p className="text-[11px] text-[var(--color-text-tertiary)] mt-0.5" suppressHydrationWarning>{s.ip} · {s.location} · {relTime(s.last_active)}</p>
                       </div>
-                      <p className="text-[11px] text-[var(--color-text-tertiary)] mt-0.5" suppressHydrationWarning>{s.ip} · {s.location} · {relTime(s.last_active)}</p>
+                      {!s.current && (
+                        <button type="button" onClick={() => handleRevokeSession(s.id)} className="text-[12px] font-semibold text-red-600 hover:underline shrink-0">Revoke</button>
+                      )}
                     </div>
-                    {!s.current && (
-                      <button className="text-[12px] font-semibold text-red-600 hover:underline shrink-0">Revoke</button>
-                    )}
-                  </div>
-                ))}
-                <button className="text-[13px] font-semibold text-red-600 hover:underline">Sign out all other sessions</button>
+                  ))
+                )}
+                {sessions.some(s => !s.current) && (
+                  <button type="button" onClick={handleRevokeOtherSessions} className="text-[13px] font-semibold text-red-600 hover:underline">Sign out all other sessions</button>
+                )}
               </div>
             </Section>
           </>
@@ -467,45 +695,44 @@ export default function SettingsPage() {
               </div>
 
               <div className="space-y-4">
-                {[
-                  {
-                    title: "Export Data",
-                    desc: "Download a full export of your organization data including certificates, templates, and settings.",
-                    action: "Export All Data",
-                    variant: "secondary" as const,
-                    handler: () => alert("Data export initiated. You'll receive an email when ready."),
-                  },
-                  {
-                    title: "Transfer Ownership",
-                    desc: "Transfer your organization to another member. You will lose owner privileges.",
-                    action: "Transfer Ownership",
-                    variant: "secondary" as const,
-                    handler: () => alert("Please select the new owner from the Team page."),
-                  },
-                  {
-                    title: "Delete Organization",
-                    desc: "Permanently delete your organization, all certificates, templates, and data. This cannot be undone.",
-                    action: "Delete Organization",
-                    variant: "danger" as const,
-                    handler: () => {
-                      if (confirm("Are you absolutely sure? Type DELETE to confirm.")) {
-                        alert("Organization deletion request submitted.");
-                      }
-                    },
-                  },
-                ].map(({ title, desc, action, variant, handler }) => (
-                  <div key={title} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-4 border-t border-red-200 first:border-0 first:pt-0">
-                    <div>
-                      <p className="text-[13px] font-bold text-red-800">{title}</p>
-                      <p className="text-[12px] text-red-600 mt-0.5 max-w-sm">{desc}</p>
-                    </div>
-                    <button
-                      onClick={handler}
-                      className={`shrink-0 px-4 py-2 rounded-xl text-[13px] font-bold border transition-all ${variant === "danger" ? "bg-red-600 text-white border-red-600 hover:bg-red-700" : "bg-white text-red-600 border-red-300 hover:bg-red-50"}`}>
-                      {action}
-                    </button>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-4">
+                  <div>
+                    <p className="text-[13px] font-bold text-red-800">Export Data</p>
+                    <p className="text-[12px] text-red-600 mt-0.5 max-w-sm">Download a JSON export of your organization templates and certificate records.</p>
                   </div>
-                ))}
+                  <button
+                    type="button"
+                    onClick={handleExportData}
+                    className="shrink-0 px-4 py-2 rounded-xl text-[13px] font-bold border bg-white text-red-600 border-red-300 hover:bg-red-50 transition-all"
+                  >
+                    Export All Data
+                  </button>
+                </div>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-4 border-t border-red-200">
+                  <div>
+                    <p className="text-[13px] font-bold text-red-800">Transfer Ownership</p>
+                    <p className="text-[12px] text-red-600 mt-0.5 max-w-sm">Transfer organization ownership to another member from Team Management.</p>
+                  </div>
+                  <Link
+                    href="/app/team"
+                    className="shrink-0 px-4 py-2 rounded-xl text-[13px] font-bold border bg-white text-red-600 border-red-300 hover:bg-red-50 transition-all text-center"
+                  >
+                    Manage Ownership
+                  </Link>
+                </div>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-4 border-t border-red-200">
+                  <div>
+                    <p className="text-[13px] font-bold text-red-800">Delete Organization</p>
+                    <p className="text-[12px] text-red-600 mt-0.5 max-w-sm">Permanent workspace deletion requires support verification to protect issued public verification records.</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setStatusMsg("To delete an organization permanently, contact support@certiflow.io from the owner email address.")}
+                    className="shrink-0 px-4 py-2 rounded-xl text-[13px] font-bold border bg-red-600 text-white border-red-600 hover:bg-red-700 transition-all"
+                  >
+                    Request Deletion
+                  </button>
+                </div>
               </div>
             </div>
           </div>

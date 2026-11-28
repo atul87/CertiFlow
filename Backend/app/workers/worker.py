@@ -1,5 +1,6 @@
 from __future__ import annotations
 import logging
+from arq import cron
 from arq.connections import RedisSettings
 from app.core.config import settings
 from app.core.database import DatabaseManager
@@ -7,6 +8,7 @@ from app.queue.redis import get_redis_settings
 from app.workers.certificate_worker import generate_bulk_certificates_task
 from app.workers.zip_worker import create_zip_task
 from app.workers.email_worker import send_certificate_email_task, process_bulk_email_job_task
+from app.workers.outbox_worker import process_outbox_events_task
 from app.workers.report_worker import generate_report_task, aggregate_daily_analytics_task
 from app.workers.webhook_worker import deliver_webhook_task
 
@@ -32,9 +34,13 @@ class WorkerSettings:
         create_zip_task,
         send_certificate_email_task,
         process_bulk_email_job_task,
+        process_outbox_events_task,
         generate_report_task,
         aggregate_daily_analytics_task,
         deliver_webhook_task,
+    ]
+    cron_jobs = [
+        cron(process_outbox_events_task, second={0, 15, 30, 45}),
     ]
     on_startup = startup
     on_shutdown = shutdown

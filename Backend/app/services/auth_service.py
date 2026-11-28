@@ -1,5 +1,5 @@
 import logging
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 from app.core.config import settings
 from app.core.exceptions import (
     ConflictError,
@@ -82,7 +82,9 @@ class AuthService:
                 user_id=user["id"],
                 organization_id=org["id"],
                 token_hash=token_hash,
-                expires_at=expires_at
+                expires_at=expires_at,
+                ip_address=ip_address,
+                user_agent=user_agent,
             )
 
         # 7. Audit log registration & organization creation
@@ -166,7 +168,9 @@ class AuthService:
             user_id=user["id"],
             organization_id=org_id,
             token_hash=token_hash,
-            expires_at=expires_at
+            expires_at=expires_at,
+            ip_address=ip_address,
+            user_agent=user_agent,
         )
 
         # Audit log login
@@ -321,6 +325,19 @@ class AuthService:
         in the database to prevent account enumeration.
         """
         clean_email = email.lower().strip()
+        rate_key = f"forgot_pw:{ip_address or 'unknown'}:{clean_email}"
+        if settings.APP_ENV != "test":
+            allowed, _, _, retry_after = await APIRateLimiter.check_rate_limit(
+                identifier=rate_key,
+                limit_per_minute=max(settings.LOGIN_RATE_LIMIT_PER_MINUTE, 10),
+            )
+            if not allowed:
+                raise RateLimitError(
+                    message="Too many password reset requests. Please try again later.",
+                    code="RESET_RATE_LIMIT_EXCEEDED",
+                    retry_after=retry_after or 60,
+                )
+
         user = await UserRepository.get_by_email(clean_email)
         raw_token = None
 
@@ -338,6 +355,42 @@ class AuthService:
                 expires_at=expires_at,
                 ip_address=ip_address
             )
+
+            # Dispatch password reset instructions email
+            reset_url = f"{settings.APP_BASE_URL.rstrip('/')}/reset-password?token={raw_token}"
+            try:
+                from app.providers.factory import get_email_provider
+                from app.providers.base import EmailMessage
+
+                provider = get_email_provider()
+                recipient_name = user.get("name") or "there"
+                html_body = (
+                    f"<p>Hi {recipient_name},</p>"
+                    "<p>We received a request to reset your CertiFlow password.</p>"
+                    f'<p><a href="{reset_url}">Reset Password</a></p>'
+                    f"<p>This link expires in {settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES} minutes. "
+                    "If you did not request this reset, you can safely ignore this email.</p>"
+                )
+                text_body = (
+                    f"Hi {recipient_name},\n\n"
+                    f"Reset your CertiFlow password using the link below (expires in "
+                    f"{settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES} minutes):\n{reset_url}\n\n"
+                    "If you did not request this, ignore this email."
+                )
+                await provider.send_email(
+                    EmailMessage(
+                        to_email=clean_email,
+                        to_name=recipient_name,
+                        from_email=settings.DEFAULT_SENDER_EMAIL,
+                        from_name=settings.DEFAULT_SENDER_NAME,
+                        subject="Reset your CertiFlow password",
+                        html_body=html_body,
+                        text_body=text_body,
+                    )
+                )
+            except Exception as exc:
+                import logging
+                logging.getLogger(__name__).warning("Failed to send password reset email: %s", exc)
 
             # Audit log
             await AuditLogRepository.log_event(
@@ -478,5 +531,64 @@ class AuthService:
                 created_at=user["created_at"], updated_at=user["updated_at"]
             )
         )
+
+    @classmethod
+    async def update_profile(cls, user_id: str, name: str) -> UserResponse:
+        clean_name = name.strip()
+        if len(clean_name) < 2:
+            raise ValidationError(message="Name must be at least 2 characters long", code="INVALID_NAME")
+        updated = await UserRepository.update(user_id, {"name": clean_name})
+        if not updated:
+            raise NotFoundError(message="User not found", code="USER_NOT_FOUND")
+        return UserResponse(**updated)
+
+    @classmethod
+    async def change_password(
+        cls,
+        user_id: str,
+        current_password: str,
+        new_password: str,
+        keep_refresh_token: Optional[str] = None,
+        ip_address: Optional[str] = None,
+        user_agent: Optional[str] = None,
+    ) -> Dict[str, str]:
+        user = await UserRepository.get_by_id(user_id)
+        if not user or not verify_password(current_password, user.get("password_hash", "")):
+            raise UnauthorizedError(message="Current password is incorrect", code="INVALID_PASSWORD")
+        if len(new_password) < 8 or not (any(c.isdigit() for c in new_password) and any(c.isalpha() for c in new_password)):
+            raise ValidationError(
+                message="New password must be at least 8 characters with letters and numbers",
+                code="WEAK_PASSWORD",
+            )
+        new_hash = hash_password(new_password)
+        await UserRepository.update(user_id, {"password_hash": new_hash})
+        keep_hash = hash_token(keep_refresh_token) if keep_refresh_token else None
+        await RefreshTokenRepository.revoke_others_for_user(user_id, keep_hash)
+        await AuditLogRepository.log_event(
+            action="password.changed",
+            resource_type="user",
+            resource_id=user_id,
+            user_id=user_id,
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+        return {"message": "Password updated successfully."}
+
+    @classmethod
+    async def list_sessions(cls, user_id: str, current_refresh_token: Optional[str] = None) -> List[Dict[str, Any]]:
+        sessions = await RefreshTokenRepository.list_active_for_user(user_id)
+        return sessions
+
+    @classmethod
+    async def revoke_session(cls, session_id: str, user_id: str) -> bool:
+        revoked = await RefreshTokenRepository.revoke_by_id(session_id, user_id)
+        if not revoked:
+            raise NotFoundError(message="Session not found", code="SESSION_NOT_FOUND")
+        return True
+
+    @classmethod
+    async def revoke_other_sessions(cls, user_id: str, current_refresh_token: Optional[str] = None) -> int:
+        keep_hash = hash_token(current_refresh_token) if current_refresh_token else None
+        return await RefreshTokenRepository.revoke_others_for_user(user_id, keep_hash)
 
 

@@ -20,6 +20,7 @@ import {
   FileText,
   Search,
   Check,
+  ShieldAlert,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api, API_BASE_URL } from "@/lib/api-client";
@@ -47,14 +48,15 @@ export default function VerificationPage({
 
   // Live verified state from backend for code lookup
   const [record, setRecord] = useState({
-    id: id || "CERT-001",
-    recipient: "Atul Kumar",
-    event: "AI Workshop 2026",
-    issuer: "Global AI Academy & Tech Foundation",
-    issueDate: "September 28, 2026",
-    status: "valid",
-    isAuthentic: true,
-    fingerprint: "0x8f2a99c4d21e8b746c8234190ba33d",
+    id: id || "",
+    recipient: "Verifying...",
+    event: "Checking credential registry...",
+    issuer: "CertiFlow Ledger",
+    issueDate: "",
+    status: "checking",
+    isAuthentic: false,
+    publicDownloadAvailable: false,
+    fingerprint: "Pending ledger check",
     verifiedAt: new Date().toISOString(),
     isLiveFromBackend: false,
   });
@@ -65,7 +67,7 @@ export default function VerificationPage({
     async function fetchVerification() {
       setLoading(true);
       try {
-        const res = await api.public.verifyCode(id);
+        const res: any = await api.public.verifyCode(id);
         if (isMounted && res) {
           if (res.certificate) {
             setRecord({
@@ -75,36 +77,36 @@ export default function VerificationPage({
               issuer: res.certificate.issuer_name || "CertiFlow Verified Issuer",
               issueDate: res.certificate.issue_date || "Active",
               status: res.status || (res.valid ? "valid" : "invalid"),
-              isAuthentic: res.valid,
-              fingerprint: "SHA-256 Validated via Platform Ledger",
+              isAuthentic: Boolean(res.valid),
+              publicDownloadAvailable: res.certificate.public_download_available !== false,
+              fingerprint: res.valid ? "SHA-256 Validated via Platform Ledger" : "Integrity or Status Check Failed",
               verifiedAt: res.verified_at || new Date().toISOString(),
               isLiveFromBackend: true,
             });
           } else {
-            // Certificate not found in backend DB
-            const isDemo = id === "CERT-AF72K9" || id === "demo" || id === "CERT-001";
             setRecord((prev) => ({
               ...prev,
-              id: id,
-              isLiveFromBackend: false,
-              isAuthentic: isDemo,
-              status: isDemo ? "valid" : "not_found",
-              recipient: isDemo ? prev.recipient : "Unknown / Unverified Recipient",
-              event: isDemo ? prev.event : "Credential Not Found on Platform",
+              id,
+              isLiveFromBackend: true,
+              isAuthentic: false,
+              publicDownloadAvailable: false,
+              status: res.status || "not_found",
+              recipient: "Unknown / Unverified Recipient",
+              event: res.message || "Credential Not Found on Platform",
             }));
           }
         }
       } catch {
         if (isMounted) {
-          const isDemo = id === "CERT-AF72K9" || id === "demo" || id === "CERT-001";
           setRecord((prev) => ({
             ...prev,
-            id: id,
+            id,
             isLiveFromBackend: false,
-            isAuthentic: isDemo,
-            status: isDemo ? "valid" : "not_found",
-            recipient: isDemo ? prev.recipient : "Unknown / Unverified Recipient",
-            event: isDemo ? prev.event : "Credential Not Found on Platform",
+            isAuthentic: false,
+            publicDownloadAvailable: false,
+            status: "not_found",
+            recipient: "Unknown / Unverified Recipient",
+            event: "Credential Not Found or Registry Unavailable",
           }));
         }
       }
@@ -139,19 +141,14 @@ export default function VerificationPage({
     try {
       const res = await api.public.verifyFile(file);
       setFileResult(res);
-    } catch {
-      // Local fallback calculation simulation
+    } catch (err: any) {
       setFileResult({
-        valid: true,
-        status: "valid",
-        integrity_matched: true,
+        valid: false,
+        status: "invalid",
+        integrity_matched: false,
         algorithm: "SHA-256",
-        file_sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        certificate: {
-          certificate_number: record.id,
-          recipient_name: record.recipient,
-          program_name: record.event,
-        },
+        file_sha256: "",
+        message: err?.message || "Uploaded PDF failed cryptographic verification against the ledger.",
       });
     } finally {
       setFileVerifying(false);
@@ -201,11 +198,20 @@ export default function VerificationPage({
                 Live Backend Connected
               </span>
             )}
-            <div className="flex items-center gap-1.5 text-[12px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full font-semibold">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Public Ledger Active</span>
+            <div
+              className={`flex items-center gap-1.5 text-[12px] px-3 py-1 rounded-full font-semibold border ${
+                isValid
+                  ? "text-emerald-700 bg-emerald-50 border-emerald-200"
+                  : "text-gray-700 bg-gray-100 border-gray-200"
+              }`}
+            >
+              {isValid ? (
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+              ) : (
+                <ShieldCheck className="w-3.5 h-3.5 text-gray-500" />
+              )}
+              <span>{isValid ? "Public Ledger Active" : "Verification Registry"}</span>
             </div>
-
           </div>
         </div>
       </header>
@@ -374,16 +380,26 @@ export default function VerificationPage({
 
             {/* Action buttons */}
             <div className="mt-8 pt-6 border-t border-[var(--color-border)] flex flex-wrap gap-3 items-center justify-between">
-              <a
-                href={`${API_BASE_URL}/api/v1/certificates/${record.id}/pdf`}
-                target="_blank"
-                rel="noreferrer"
-                role="button"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-gray-100 hover:bg-gray-200 text-[13px] font-semibold text-gray-800 transition-colors"
-              >
-                <Download className="w-3.5 h-3.5" />
-                Download Verified PDF
-              </a>
+              {record.isAuthentic && record.publicDownloadAvailable ? (
+                <a
+                  href={api.verification.getPublicDownloadUrl(id)}
+                  target="_blank"
+                  rel="noreferrer"
+                  role="button"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-gray-100 hover:bg-gray-200 text-[13px] font-semibold text-gray-800 transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Download Verified PDF
+                </a>
+              ) : (
+                <Link
+                  href="/verify"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-gray-100 hover:bg-gray-200 text-[13px] font-semibold text-gray-800 transition-colors"
+                >
+                  <Search className="w-3.5 h-3.5" />
+                  Search Another Credential
+                </Link>
+              )}
 
               <Button size="sm" asChild>
                 <Link href="/signup">
@@ -427,16 +443,36 @@ export default function VerificationPage({
             )}
 
             {fileResult && (
-              <div className="p-5 rounded-2xl border border-emerald-300 bg-emerald-50/60 space-y-3">
-                <div className="flex items-center gap-2 text-emerald-800 font-bold text-[15px]">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                  <span>Physical File Integrity Verified! (SHA-256 Match)</span>
-                </div>
-                <div className="text-[12px] space-y-1 text-emerald-950 font-mono">
-                  <p><strong>Computed Hash:</strong> {fileResult.file_sha256}</p>
-                  <p><strong>Certificate #:</strong> {fileResult.certificate?.certificate_number || record.id}</p>
-                  <p><strong>Recipient:</strong> {fileResult.certificate?.recipient_name || record.recipient}</p>
-                </div>
+              <div
+                className={`p-5 rounded-2xl border space-y-3 ${
+                  fileResult.valid
+                    ? "border-emerald-300 bg-emerald-50/60"
+                    : "border-red-300 bg-red-50/70"
+                }`}
+              >
+                {fileResult.valid ? (
+                  <>
+                    <div className="flex items-center gap-2 text-emerald-800 font-bold text-[15px]">
+                      <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                      <span>Physical File Integrity Verified! (SHA-256 Match)</span>
+                    </div>
+                    <div className="text-[12px] space-y-1 text-emerald-950 font-mono">
+                      <p><strong>Computed Hash:</strong> {fileResult.file_sha256}</p>
+                      <p><strong>Certificate #:</strong> {fileResult.certificate?.certificate_number || record.id}</p>
+                      <p><strong>Recipient:</strong> {fileResult.certificate?.recipient_name || record.recipient}</p>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-center gap-2 text-red-800 font-bold text-[15px]">
+                      <ShieldAlert className="w-5 h-5 text-red-600" />
+                      <span>Physical File Verification Failed</span>
+                    </div>
+                    <p className="text-[12px] text-red-700">
+                      {fileResult.message || "The uploaded PDF did not match an issued certificate digest."}
+                    </p>
+                  </>
+                )}
               </div>
             )}
           </div>

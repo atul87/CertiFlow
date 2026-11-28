@@ -19,8 +19,8 @@ import {
   Star,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { api } from "@/lib/api-client";
-import type { Invoice, Subscription, UsageMeter } from "@/types";
+import { api, tokenStorage } from "@/lib/api-client";
+import type { Invoice, PlanPricing, Subscription, UsageMeter } from "@/types";
 
 function Skeleton({ className = "" }: { className?: string }) {
   return <div className={`animate-pulse bg-gray-100 rounded-lg ${className}`} />;
@@ -35,8 +35,8 @@ const DEMO_SUBSCRIPTION: Subscription = {
   current_period_start: "2026-09-14T00:00:00.000Z",
   current_period_end: "2026-10-14T00:00:00.000Z",
   cancel_at_period_end: false,
-  amount: 4900,
-  currency: "usd",
+  amount: 49,
+  currency: "USD",
   interval: "month",
   seats: 5,
   trial_end: undefined,
@@ -52,10 +52,10 @@ const DEMO_METERS: UsageMeter[] = [
 ];
 
 const DEMO_INVOICES: Invoice[] = [
-  { id: "inv-1", invoice_number: "INV-2026-009", amount: 4900, currency: "usd", status: "paid", period_start: "2026-09-01", period_end: "2026-09-30", paid_at: "2026-09-01", created_at: "2026-09-01", pdf_url: "#" },
-  { id: "inv-2", invoice_number: "INV-2026-008", amount: 4900, currency: "usd", status: "paid", period_start: "2026-08-01", period_end: "2026-08-31", paid_at: "2026-08-01", created_at: "2026-08-01", pdf_url: "#" },
-  { id: "inv-3", invoice_number: "INV-2026-007", amount: 5240, currency: "usd", status: "paid", period_start: "2026-07-01", period_end: "2026-07-31", paid_at: "2026-07-01", created_at: "2026-07-01", pdf_url: "#" },
-  { id: "inv-4", invoice_number: "INV-2026-006", amount: 4900, currency: "usd", status: "paid", period_start: "2026-06-01", period_end: "2026-06-30", paid_at: "2026-06-01", created_at: "2026-06-01", pdf_url: "#" },
+  { id: "inv-1", invoice_number: "INV-2026-009", amount: 49, currency: "USD", status: "paid", period_start: "2026-09-01", period_end: "2026-09-30", paid_at: "2026-09-01", created_at: "2026-09-01", pdf_url: "#" },
+  { id: "inv-2", invoice_number: "INV-2026-008", amount: 49, currency: "USD", status: "paid", period_start: "2026-08-01", period_end: "2026-08-31", paid_at: "2026-08-01", created_at: "2026-08-01", pdf_url: "#" },
+  { id: "inv-3", invoice_number: "INV-2026-007", amount: 52.4, currency: "USD", status: "paid", period_start: "2026-07-01", period_end: "2026-07-31", paid_at: "2026-07-01", created_at: "2026-07-01", pdf_url: "#" },
+  { id: "inv-4", invoice_number: "INV-2026-006", amount: 49, currency: "USD", status: "paid", period_start: "2026-06-01", period_end: "2026-06-30", paid_at: "2026-06-01", created_at: "2026-06-01", pdf_url: "#" },
 ];
 
 // ─── Plans ────────────────────────────────────────────────────────────────────
@@ -125,7 +125,19 @@ function UsageBar({ meter }: { meter: UsageMeter }) {
 }
 
 // ─── Plan card ────────────────────────────────────────────────────────────────
-function PlanCard({ plan, isCurrent, onUpgrade }: { plan: typeof PLANS[0]; isCurrent: boolean; onUpgrade: (id: string) => void }) {
+function PlanCard({
+  plan,
+  isCurrent,
+  onUpgrade,
+  currencySymbol = "₹",
+  busy,
+}: {
+  plan: { id: string; name: string; price: number | null; interval: string; features: string[]; highlight?: boolean };
+  isCurrent: boolean;
+  onUpgrade: (id: string) => void;
+  currencySymbol?: string;
+  busy?: boolean;
+}) {
   return (
     <div className={`bg-white rounded-2xl border-2 p-5 relative transition-all ${plan.highlight ? "border-[var(--color-primary)] shadow-md" : isCurrent ? "border-emerald-400" : "border-[var(--color-border)] hover:border-[var(--color-border-hover)]"}`}>
       {plan.highlight && (
@@ -146,7 +158,7 @@ function PlanCard({ plan, isCurrent, onUpgrade }: { plan: typeof PLANS[0]; isCur
         <div className="flex items-baseline gap-1 mt-1">
           {plan.price !== null ? (
             <>
-              <span className="text-[28px] font-bold text-[var(--color-text)]">${plan.price}</span>
+              <span className="text-[28px] font-bold text-[var(--color-text)]">{currencySymbol}{plan.price.toLocaleString()}</span>
               <span className="text-[13px] text-[var(--color-text-tertiary)]">/month</span>
             </>
           ) : (
@@ -169,9 +181,9 @@ function PlanCard({ plan, isCurrent, onUpgrade }: { plan: typeof PLANS[0]; isCur
           Active Plan
         </div>
       ) : (
-        <button onClick={() => onUpgrade(plan.id)}
-          className={`w-full py-2 rounded-xl text-[13px] font-bold transition-all ${plan.highlight ? "bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-dark)]" : "border border-[var(--color-border)] text-[var(--color-text)] hover:bg-gray-50"}`}>
-          {plan.price === null ? "Contact Sales" : plan.price > 49 ? "Upgrade" : "Downgrade"}
+        <button onClick={() => onUpgrade(plan.id)} disabled={busy}
+          className={`w-full py-2 rounded-xl text-[13px] font-bold transition-all disabled:opacity-60 ${plan.highlight ? "bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-dark)]" : "border border-[var(--color-border)] text-[var(--color-text)] hover:bg-gray-50"}`}>
+          {plan.price === null ? "Contact Sales" : "Select Plan"}
         </button>
       )}
     </div>
@@ -184,25 +196,65 @@ type BillingTab = "overview" | "plans" | "invoices";
 export default function BillingPage() {
   const [tab, setTab] = useState<BillingTab>("overview");
   const [loading, setLoading] = useState(true);
+  const [busyAction, setBusyAction] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [subscription, setSubscription] = useState<Subscription | null>(null);
   const [meters, setMeters] = useState<UsageMeter[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [plans, setPlans] = useState<PlanPricing[]>([]);
 
   const load = useCallback(async () => {
     setLoading(true);
-    try {
-      const [sRes, mRes, iRes] = await Promise.allSettled([
-        api.billing.getSubscription(),
-        api.billing.getUsage(),
-        api.billing.getInvoices(),
-      ]);
-      setSubscription(sRes.status === "fulfilled" ? sRes.value : DEMO_SUBSCRIPTION);
-      setMeters(mRes.status === "fulfilled" ? (mRes.value?.meters || (Array.isArray(mRes.value) ? mRes.value : DEMO_METERS)) : DEMO_METERS);
-      setInvoices(iRes.status === "fulfilled" ? ((iRes.value as any)?.items || (Array.isArray(iRes.value) ? iRes.value : [])) : DEMO_INVOICES);
-    } catch {
+    setErrorMsg(null);
+    if (tokenStorage.isDemoMode()) {
       setSubscription(DEMO_SUBSCRIPTION);
       setMeters(DEMO_METERS);
       setInvoices(DEMO_INVOICES);
+      setPlans([]);
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const [sRes, mRes, iRes, pRes] = await Promise.allSettled([
+        api.billing.getSubscription(),
+        api.billing.getUsage(),
+        api.billing.getInvoices(),
+        api.billing.listPlans(),
+      ]);
+      const errors: string[] = [];
+      if (sRes.status === "fulfilled") {
+        setSubscription(sRes.value);
+      } else {
+        setSubscription(null);
+        errors.push("subscription");
+      }
+      if (mRes.status === "fulfilled") {
+        setMeters(mRes.value?.meters || (Array.isArray(mRes.value) ? mRes.value : []));
+      } else {
+        setMeters([]);
+        errors.push("usage");
+      }
+      if (iRes.status === "fulfilled") {
+        setInvoices((iRes.value as any)?.items || (Array.isArray(iRes.value) ? iRes.value : []));
+      } else {
+        setInvoices([]);
+      }
+      if (pRes.status === "fulfilled") {
+        setPlans(Array.isArray(pRes.value) ? pRes.value : []);
+      } else {
+        setPlans([]);
+      }
+      if (errors.length > 0) {
+        setErrorMsg(`Failed to load ${errors.join(" and ")} from the server.`);
+      }
+    } catch (err) {
+      setSubscription(null);
+      setMeters([]);
+      setInvoices([]);
+      setErrorMsg(err instanceof Error ? err.message : "Failed to load billing details.");
     } finally {
       setLoading(false);
     }
@@ -210,20 +262,97 @@ export default function BillingPage() {
 
   useEffect(() => { load(); }, [load]);
 
-  const handleUpgrade = (planId: string) => {
-    alert(`Redirecting to checkout for the ${planId} plan…`);
+  const handleUpgrade = async (planId: string) => {
+    setErrorMsg(null);
+    setStatusMsg(null);
+    if (planId === "enterprise") {
+      setStatusMsg("For Enterprise contracts and custom limits, contact sales@certiflow.io.");
+      return;
+    }
+    if (tokenStorage.isDemoMode()) {
+      setStatusMsg(`Demo preview: checkout flow initiated for the ${planId} plan.`);
+      return;
+    }
+    setBusyAction(true);
+    try {
+      const origin = typeof window !== "undefined" ? window.location.origin : "";
+      const res = await api.billing.createCheckoutSession({
+        plan_id: planId,
+        billing_interval: "monthly",
+        success_url: origin ? `${origin}/app/billing?status=success` : undefined,
+        cancel_url: origin ? `${origin}/app/billing?status=cancelled` : undefined,
+      });
+      if (res.checkout_url && /^https?:\/\//i.test(res.checkout_url) && !res.checkout_url.includes("mock")) {
+        window.location.href = res.checkout_url;
+        return;
+      }
+      setStatusMsg(`Checkout session ${res.session_id} created for ${res.plan_id}.`);
+      await load();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Unable to start checkout session.");
+    } finally {
+      setBusyAction(false);
+    }
   };
 
-  const handleCancelPlan = () => {
-    if (!confirm("Cancel your subscription at end of billing period?")) return;
-    setSubscription(prev => prev ? { ...prev, cancel_at_period_end: true } : prev);
+  const handleCancelPlan = async () => {
+    setErrorMsg(null);
+    setStatusMsg(null);
+    if (tokenStorage.isDemoMode()) {
+      setSubscription(prev => prev ? { ...prev, cancel_at_period_end: true } : prev);
+      setConfirmCancel(false);
+      return;
+    }
+    setBusyAction(true);
+    try {
+      await api.billing.cancelSubscription();
+      setConfirmCancel(false);
+      setStatusMsg("Subscription scheduled to cancel at the end of the billing period.");
+      await load();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to cancel subscription.");
+    } finally {
+      setBusyAction(false);
+    }
   };
 
-  const daysLeft = subscription ? Math.ceil((new Date(subscription.current_period_end).getTime() - Date.now()) / 86400000) : 0;
-  const periodPct = subscription ? Math.round(((Date.now() - new Date(subscription.current_period_start).getTime()) / (new Date(subscription.current_period_end).getTime() - new Date(subscription.current_period_start).getTime())) * 100) : 0;
+  const handleResumePlan = async () => {
+    setErrorMsg(null);
+    setStatusMsg(null);
+    if (tokenStorage.isDemoMode()) {
+      setSubscription(prev => prev ? { ...prev, cancel_at_period_end: false } : prev);
+      return;
+    }
+    setBusyAction(true);
+    try {
+      await api.billing.resumeSubscription();
+      setStatusMsg("Subscription renewal resumed.");
+      await load();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to resume subscription.");
+    } finally {
+      setBusyAction(false);
+    }
+  };
 
-  const fmtAmount = (cents: number, currency: string) =>
-    new Intl.NumberFormat("en-US", { style: "currency", currency: currency.toUpperCase() }).format(cents / 100);
+  const daysLeft = subscription ? Math.max(0, Math.ceil((new Date(subscription.current_period_end).getTime() - Date.now()) / 86400000)) : 0;
+  const periodPct = subscription
+    ? Math.min(100, Math.max(0, Math.round(((Date.now() - new Date(subscription.current_period_start).getTime()) / Math.max(1, new Date(subscription.current_period_end).getTime() - new Date(subscription.current_period_start).getTime())) * 100)))
+    : 0;
+
+  const fmtAmount = (amount: number, currency: string) =>
+    new Intl.NumberFormat("en-US", { style: "currency", currency: (currency || "INR").toUpperCase() }).format(amount);
+
+  const displayedPlans = tokenStorage.isDemoMode() || plans.length === 0
+    ? PLANS
+    : plans.map(p => ({
+        id: p.id,
+        name: p.name,
+        price: p.monthly_price,
+        interval: "month",
+        features: p.features || [],
+        highlight: Boolean(p.is_popular),
+      }));
 
   return (
     <div className="p-6 lg:p-8 space-y-6 max-w-screen-xl mx-auto">
@@ -237,6 +366,19 @@ export default function BillingPage() {
           <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${loading ? "animate-spin" : ""}`} />Refresh
         </Button>
       </div>
+
+      {errorMsg && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-[13px] text-red-700">
+          <span>{errorMsg}</span>
+          <button onClick={() => setErrorMsg(null)} className="text-[12px] font-semibold hover:underline">Dismiss</button>
+        </div>
+      )}
+      {statusMsg && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-[13px] text-emerald-700">
+          <span>{statusMsg}</span>
+          <button onClick={() => setStatusMsg(null)} className="text-[12px] font-semibold hover:underline">Dismiss</button>
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex items-center gap-0.5 bg-gray-100/70 rounded-xl p-1 w-fit">
@@ -279,10 +421,23 @@ export default function BillingPage() {
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <button onClick={() => setTab("plans")} className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--color-primary)] text-white text-[13px] font-semibold hover:bg-[var(--color-primary-dark)] transition-colors">
-                    <TrendingUp className="w-3.5 h-3.5" />Upgrade
+                    <TrendingUp className="w-3.5 h-3.5" />Change Plan
                   </button>
-                  {!subscription.cancel_at_period_end && (
-                    <button onClick={handleCancelPlan} className="px-4 py-2 rounded-xl border border-[var(--color-border)] text-[13px] font-semibold text-[var(--color-text-secondary)] hover:bg-white transition-colors">
+                  {subscription.cancel_at_period_end ? (
+                    <button onClick={handleResumePlan} disabled={busyAction} className="px-4 py-2 rounded-xl border border-emerald-300 bg-white text-[13px] font-semibold text-emerald-700 hover:bg-emerald-50 transition-colors disabled:opacity-60">
+                      Resume Renewal
+                    </button>
+                  ) : confirmCancel ? (
+                    <div className="flex items-center gap-1.5">
+                      <button onClick={handleCancelPlan} disabled={busyAction} className="px-3 py-2 rounded-xl bg-red-600 text-white text-[12px] font-semibold hover:bg-red-700 disabled:opacity-60">
+                        Confirm Cancel
+                      </button>
+                      <button onClick={() => setConfirmCancel(false)} className="px-3 py-2 rounded-xl border border-[var(--color-border)] bg-white text-[12px] font-semibold text-[var(--color-text-secondary)]">
+                        Keep
+                      </button>
+                    </div>
+                  ) : (
+                    <button onClick={() => setConfirmCancel(true)} className="px-4 py-2 rounded-xl border border-[var(--color-border)] text-[13px] font-semibold text-[var(--color-text-secondary)] hover:bg-white transition-colors">
                       Cancel
                     </button>
                   )}
@@ -303,20 +458,36 @@ export default function BillingPage() {
           )}
 
           {/* Payment method */}
-          <div className="bg-white rounded-2xl border border-[var(--color-border)] shadow-xs p-5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-gray-50 border border-[var(--color-border)] flex items-center justify-center">
-                  <CreditCard className="w-5 h-5 text-gray-500" />
-                </div>
-                <div>
-                  <p className="text-[13px] font-bold text-[var(--color-text)]">Visa •••• 4242</p>
-                  <p className="text-[11px] text-[var(--color-text-tertiary)]">Expires 12/2028 · Default payment method</p>
+          {tokenStorage.isDemoMode() ? (
+            <div className="bg-white rounded-2xl border border-[var(--color-border)] shadow-xs p-5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-gray-50 border border-[var(--color-border)] flex items-center justify-center">
+                    <CreditCard className="w-5 h-5 text-gray-500" />
+                  </div>
+                  <div>
+                    <p className="text-[13px] font-bold text-[var(--color-text)]">Demo Card ending in 4242</p>
+                    <p className="text-[11px] text-[var(--color-text-tertiary)]">Preview billing method in demo mode</p>
+                  </div>
                 </div>
               </div>
-              <button className="text-[12px] font-semibold text-[var(--color-primary)] hover:underline">Update</button>
             </div>
-          </div>
+          ) : (
+            <div className="bg-white rounded-2xl border border-[var(--color-border)] shadow-xs p-5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-gray-50 border border-[var(--color-border)] flex items-center justify-center">
+                    <CreditCard className="w-5 h-5 text-gray-500" />
+                  </div>
+                  <div>
+                    <p className="text-[13px] font-bold text-[var(--color-text)]">Payment & Checkout</p>
+                    <p className="text-[11px] text-[var(--color-text-tertiary)]">Managed via hosted checkout when upgrading or renewing a paid tier</p>
+                  </div>
+                </div>
+                <button onClick={() => setTab("plans")} className="text-[12px] font-semibold text-[var(--color-primary)] hover:underline">Manage Plan</button>
+              </div>
+            </div>
+          )}
 
           {/* Usage meters */}
           <div className="bg-white rounded-2xl border border-[var(--color-border)] shadow-xs p-6">
@@ -349,8 +520,15 @@ export default function BillingPage() {
             <p className="text-[14px] text-[var(--color-text-secondary)]">Changes take effect immediately. You&apos;ll be charged the prorated difference.</p>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5 mt-6">
-            {PLANS.map(plan => (
-              <PlanCard key={plan.id} plan={plan} isCurrent={subscription?.plan_id === plan.id} onUpgrade={handleUpgrade} />
+            {displayedPlans.map(plan => (
+              <PlanCard
+                key={plan.id}
+                plan={plan}
+                isCurrent={subscription?.plan_id === plan.id}
+                onUpgrade={handleUpgrade}
+                currencySymbol={(subscription?.currency || "INR").toUpperCase() === "USD" ? "$" : "₹"}
+                busy={busyAction}
+              />
             ))}
           </div>
           <div className="flex items-center justify-center gap-2 pt-4 text-[12px] text-[var(--color-text-tertiary)]">

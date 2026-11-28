@@ -91,14 +91,21 @@ class TemplateVersionRepository:
         return s
 
     @classmethod
-    async def get_latest_version(cls, template_id: str) -> Optional[Dict[str, Any]]:
+    async def get_latest_version(cls, template_id: str, organization_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
         try:
             tid = ObjectId(template_id)
         except Exception:
             return None
 
+        query: Dict[str, Any] = {"template_id": tid}
+        if organization_id:
+            try:
+                query["organization_id"] = ObjectId(organization_id)
+            except Exception:
+                return None
+
         doc = await cls._collection().find_one(
-            {"template_id": tid},
+            query,
             sort=[("version", -1)]
         )
         if not doc:

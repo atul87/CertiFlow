@@ -78,26 +78,38 @@ class WebhookSecurity:
         if not hostname:
             raise ValidationError(message="Webhook URL must include a valid hostname", code="INVALID_WEBHOOK_URL")
 
-        # Resolve IP and check for private / loopback / link-local addresses
+        # Resolve all IPv4 and IPv6 addresses and block private / loopback / link-local / metadata targets
         try:
-            ip_str = socket.gethostbyname(hostname)
-            ip = ipaddress.ip_address(ip_str)
-
-            # Deny private, loopback, link-local, multicast, reserved addresses
-            if (
-                ip.is_private
-                or ip.is_loopback
-                or ip.is_link_local
-                or ip.is_multicast
-                or ip.is_reserved
-                or ip_str == "169.254.169.254"  # AWS/GCP metadata
-            ):
+            addr_infos = socket.getaddrinfo(hostname, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
+            if not addr_infos:
                 raise ValidationError(
-                    message="Webhook destination URL cannot resolve to private, loopback, or metadata addresses (SSRF protection)",
-                    code="WEBHOOK_SSRF_BLOCKED",
+                    message=f"Could not resolve webhook hostname: {hostname}",
+                    code="WEBHOOK_DNS_UNRESOLVED",
                 )
+            for info in addr_infos:
+                raw_ip = info[4][0].split("%", 1)[0]
+                ip = ipaddress.ip_address(raw_ip)
+                # Unwrap IPv4-mapped IPv6 addresses (e.g. ::ffff:127.0.0.1)
+                check_ip = ip.ipv4_mapped if hasattr(ip, "ipv4_mapped") and ip.ipv4_mapped else ip
+                if (
+                    check_ip.is_private
+                    or check_ip.is_loopback
+                    or check_ip.is_link_local
+                    or check_ip.is_multicast
+                    or check_ip.is_reserved
+                    or check_ip.is_unspecified
+                    or str(check_ip) == "169.254.169.254"
+                ):
+                    raise ValidationError(
+                        message="Webhook destination URL cannot resolve to private, loopback, or metadata addresses (SSRF protection)",
+                        code="WEBHOOK_SSRF_BLOCKED",
+                    )
         except socket.gaierror:
             # Domain could not be resolved
+            raise ValidationError(
+                message=f"Could not resolve webhook hostname: {hostname}",
+                code="WEBHOOK_DNS_UNRESOLVED",
+            )
             raise ValidationError(
                 message=f"Cannot resolve webhook host '{hostname}'",
                 code="HOST_UNRESOLVABLE",

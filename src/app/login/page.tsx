@@ -4,13 +4,14 @@ import { useState } from "react";
 import Link from "next/link";
 import { Award, ArrowRight, ShieldCheck, AlertCircle, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { api, ApiError, tokenStorage, orgStorage } from "@/lib/api-client";
+import { api, ApiError, tokenStorage, orgStorage, isDemoAuthEnabled } from "@/lib/api-client";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const demoEnabled = isDemoAuthEnabled();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -34,33 +35,28 @@ export default function LoginPage() {
       if (err instanceof ApiError) {
         setErrorMessage(err.message || "Invalid email or password");
       } else {
-        setErrorMessage("Unable to connect to backend server. Make sure FastAPI is running on port 8000.");
+        setErrorMessage("Unable to connect to authentication server. Please try again.");
       }
       setLoading(false);
     }
   };
 
   const handleDemoMode = async () => {
+    if (!demoEnabled) return;
     setLoading(true);
     setErrorMessage(null);
     try {
       const data = await api.auth.demoSession();
-      if (data?.access_token) {
-        tokenStorage.setTokens(data.access_token, data.refresh_token);
-      }
       if ((data as any)?.organization?.id) {
         orgStorage.setOrgId((data as any).organization.id);
       }
-    } catch (err: any) {
-      if (err instanceof ApiError && err.code === "DEMO_AUTH_DISABLED") {
-        setErrorMessage("Demo mode is disabled in production environments. Please sign in with your credentials.");
-        setLoading(false);
-        return;
-      }
-      // If server is unreachable or offline, initialize client-side demo credentials
       tokenStorage.setDemoMode(true);
-      tokenStorage.setTokens("demo_access_token_2026");
-      orgStorage.setOrgId("org_demo_01");
+    } catch (err: any) {
+      setErrorMessage(
+        err?.message || "Demo mode is disabled in this environment. Please sign in with your credentials."
+      );
+      setLoading(false);
+      return;
     }
 
     let target = "/app";
@@ -145,14 +141,16 @@ export default function LoginPage() {
               <ArrowRight className="w-4 h-4 ml-1.5" />
             </Button>
 
-            <button
-              type="button"
-              onClick={handleDemoMode}
-              className="w-full text-center text-[13px] text-gray-500 hover:text-gray-800 py-1 transition-colors flex items-center justify-center gap-1.5"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-              <span>Or explore in Offline / Demo Mode</span>
-            </button>
+            {demoEnabled && (
+              <button
+                type="button"
+                onClick={handleDemoMode}
+                className="w-full text-center text-[13px] text-gray-500 hover:text-gray-800 py-1 transition-colors flex items-center justify-center gap-1.5"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                <span>Or explore in Demo Mode</span>
+              </button>
+            )}
           </form>
 
           <div className="mt-6 pt-6 border-t border-[var(--color-border)] text-center text-[13px] text-[var(--color-text-secondary)]">

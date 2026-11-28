@@ -2,6 +2,7 @@
 
 import { Award, ShieldCheck, Mail, CreditCard, TrendingUp, TrendingDown, RefreshCw } from "lucide-react";
 import { DashboardStats } from "@/types";
+import { tokenStorage } from "@/lib/api-client";
 
 interface KPIGridProps {
   stats?: DashboardStats | null;
@@ -28,44 +29,56 @@ export function KPIGrid({ stats, isLoading, isError, onRetry }: KPIGridProps) {
     );
   }
 
-  // Determine card values from backend stats or baseline defaults
+  const demoMode = tokenStorage.isDemoMode();
+  const s = stats || (demoMode ? {
+    total_certificates: 24850,
+    certificates_this_month: 3420,
+    certificates_change_pct: 14.2,
+    verification_rate: 99.8,
+    verification_scans: 8920,
+    email_delivery_rate: 99.2,
+    emails_sent: 23100,
+    quota_remaining: 25150,
+    quota_used_pct: 49,
+  } : null);
+
   const cards = [
     {
       label: "Total Certificates",
-      value: stats ? stats.total_certificates.toLocaleString() : "24,850",
-      change: stats ? `+${stats.certificates_change_pct}%` : "+14.2%",
-      isPositive: true,
-      subtext: `${stats ? stats.certificates_this_month.toLocaleString() : "3,420"} this month`,
+      value: s ? s.total_certificates.toLocaleString() : "0",
+      change: s ? `${s.certificates_change_pct >= 0 ? "+" : ""}${s.certificates_change_pct}%` : "0%",
+      isPositive: (s?.certificates_change_pct ?? 0) >= 0,
+      subtext: `${s ? s.certificates_this_month.toLocaleString() : "0"} in period`,
       icon: Award,
       color: "text-indigo-600",
       bg: "bg-indigo-50",
     },
     {
-      label: "Verification Rate",
-      value: stats ? `${stats.verification_rate}%` : "99.8%",
-      change: "+0.4%",
+      label: "Verification Scans",
+      value: s ? s.verification_scans.toLocaleString() : "0",
+      change: s ? `${s.verification_rate}% valid` : "Ready",
       isPositive: true,
-      subtext: `${stats ? stats.verification_scans.toLocaleString() : "8,920"} scans total`,
+      subtext: "Public QR + code checks",
       icon: ShieldCheck,
       color: "text-emerald-600",
       bg: "bg-emerald-50",
     },
     {
       label: "Email Delivery Rate",
-      value: stats ? `${stats.email_delivery_rate}%` : "99.2%",
-      change: "-0.1%",
+      value: s ? `${s.email_delivery_rate}%` : "0%",
+      change: s ? `${s.emails_sent.toLocaleString()} sent` : "0 sent",
       isPositive: true,
-      subtext: `${stats ? stats.emails_sent.toLocaleString() : "23,100"} delivered`,
+      subtext: "Transactional delivery",
       icon: Mail,
       color: "text-sky-600",
       bg: "bg-sky-50",
     },
     {
       label: "Monthly Quota Remaining",
-      value: stats ? stats.quota_remaining.toLocaleString() : "25,150",
-      change: stats ? `${stats.quota_used_pct}% used` : "49% used",
-      isPositive: (stats?.quota_used_pct || 49) < 85,
-      subtext: "Resets in 12 days",
+      value: s ? s.quota_remaining.toLocaleString() : "—",
+      change: s ? `${s.quota_used_pct}% used` : "0% used",
+      isPositive: (s?.quota_used_pct ?? 0) < 85,
+      subtext: "Monthly workspace quota",
       icon: CreditCard,
       color: "text-purple-600",
       bg: "bg-purple-50",
@@ -78,8 +91,8 @@ export function KPIGrid({ stats, isLoading, isError, onRetry }: KPIGridProps) {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-amber-50/80 border border-amber-200/80 text-amber-900 text-[12px]">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-            <span className="font-semibold">Backend offline:</span>
-            <span>Displaying cached baseline metrics. Start FastAPI backend on port 8000 for live data.</span>
+            <span className="font-semibold">Unable to load live metrics:</span>
+            <span>Check API connectivity or try refreshing.</span>
           </div>
           {onRetry && (
             <button

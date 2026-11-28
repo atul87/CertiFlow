@@ -1,4 +1,5 @@
 import logging
+import uuid
 from typing import List, Optional, Dict, Any
 from app.core.exceptions import NotFoundError, ForbiddenError
 from app.schemas.asset import AssetResponse
@@ -27,11 +28,14 @@ class AssetService:
         meta = StorageService.validate_file(filename=filename, content=content, content_type=content_type)
 
         # 2. Save file
-        storage_key, _ = StorageService.save_file(
-            content=content,
-            filename=filename,
-            org_id=org_id,
-            template_id=template_id
+        safe_filename = filename.replace("/", "_").replace("\\", "_")
+        scope = template_id or "unassigned"
+        storage_key = f"assets/{org_id}/{scope}/{uuid.uuid4().hex}_{safe_filename}"
+        content_to_store = meta.get("sanitized_content", content)
+        await StorageService.save_bytes(
+            storage_key,
+            content_to_store,
+            content_type=meta["mime_type"],
         )
 
         # 3. Create database record
@@ -79,6 +83,13 @@ class AssetService:
         deleted = await AssetRepository.delete(asset_id=asset_id, organization_id=org_id)
         if not deleted:
             raise NotFoundError(message="Asset not found or already deleted", code="ASSET_NOT_FOUND")
+
+        storage_key = deleted.get("storage_key")
+        if storage_key:
+            try:
+                await StorageService.delete_bytes(storage_key)
+            except Exception as exc:
+                logger.warning("Failed to remove deleted asset %s: %s", storage_key, exc)
 
         await AuditLogRepository.log_event(
             action="template.asset.deleted",

@@ -17,22 +17,22 @@ import {
   Lock,
   Clock,
   AlertTriangle,
+  XCircle,
 } from "lucide-react";
 import { Navbar } from "@/components/navigation/navbar";
 import { Footer } from "@/components/marketing/footer";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { api } from "@/lib/api-client";
+import { api, isDemoAuthEnabled } from "@/lib/api-client";
 
-const DEMO_PRESETS = [
-  { code: "CERT-AF72K9", name: "Atul Kumar", course: "Advanced Deep Learning & AI Systems", status: "Valid (Honors)" },
-  { code: "CERT-BM81L2", name: "Rahul Sharma", course: "Advanced Deep Learning & AI Systems", status: "Valid" },
-  { code: "CERT-CX93M4", name: "Priya Singh", course: "Advanced Deep Learning & AI Systems", status: "Valid (Honors)" },
-  { code: "CERT-DY04N5", name: "Dr. Vikramaditya Chandrasekharan", course: "Advanced Deep Learning & AI Systems", status: "Valid (Summa Cum Laude)" },
+const SAMPLE_DEMO_PRESETS = [
+  { code: "CERT-AF72K9", name: "Sample Recipient" },
+  { code: "CERT-BM81L2", name: "Sample Honors" },
 ];
 
 export default function PublicVerifyDirectoryPage() {
   const router = useRouter();
+  const demoEnabled = isDemoAuthEnabled();
   const [activeTab, setActiveTab] = useState<"code" | "file" | "crypto">("code");
   const [searchCode, setSearchCode] = useState("");
   const [searching, setSearching] = useState(false);
@@ -55,61 +55,36 @@ export default function PublicVerifyDirectoryPage() {
     setSearchResult(null);
 
     try {
-      const res = await api.public.verifyCode(code);
+      const res: any = await api.public.verifyCode(code);
       if (res && res.certificate) {
+        const isValid = Boolean(res.valid);
         setSearchResult({
-          valid: res.valid !== false,
+          valid: isValid,
           code: res.certificate.certificate_number || code,
           recipient: res.certificate.recipient_name,
-          course: res.certificate.program_name,
+          course: res.certificate.program_name || "Issued Certificate",
           issuer: res.certificate.issuer_name || "CertiFlow Verified Issuer",
-          date: res.certificate.issue_date || "September 28, 2026",
-          sha256: "SHA-256 Ledger Verified",
-        });
-      } else {
-        // Find in demo presets
-        const matched = DEMO_PRESETS.find((p) => p.code.toLowerCase() === code.toLowerCase());
-        if (matched) {
-          setSearchResult({
-            valid: true,
-            code: matched.code,
-            recipient: matched.name,
-            course: matched.course,
-            issuer: "CertiFlow Cryptographic Authority",
-            date: "September 28, 2026",
-            sha256: "0x8f2a99c4d21e8b746c8234190ba33d",
-          });
-        } else {
-          setSearchResult({
-            valid: false,
-            code: code,
-            recipient: "Unknown Recipient",
-            course: "Credential Not Found",
-            message: "No issued certificate found with this verification UUID or hash.",
-          });
-        }
-      }
-    } catch {
-      const matched = DEMO_PRESETS.find((p) => p.code.toLowerCase() === code.toLowerCase());
-      if (matched) {
-        setSearchResult({
-          valid: true,
-          code: matched.code,
-          recipient: matched.name,
-          course: matched.course,
-          issuer: "CertiFlow Cryptographic Authority",
-          date: "September 28, 2026",
-          sha256: "0x8f2a99c4d21e8b746c8234190ba33d",
+          date: res.certificate.issue_date || "",
+          sha256: isValid ? "SHA-256 Ledger Verified" : undefined,
+          message: res.message || (!isValid ? `Credential status: ${res.status || "invalid"}` : undefined),
         });
       } else {
         setSearchResult({
           valid: false,
-          code: code,
-          recipient: "Record Not Found",
+          code,
+          recipient: "Unknown Recipient",
           course: "Credential Not Found",
-          message: "Could not locate this certificate in the immutable ledger.",
+          message: res?.message || "No issued certificate found with this verification code.",
         });
       }
+    } catch (err: any) {
+      setSearchResult({
+        valid: false,
+        code,
+        recipient: "Verification Unavailable",
+        course: "Record Not Found",
+        message: err?.message || "Could not locate this certificate in the immutable ledger.",
+      });
     } finally {
       setSearching(false);
     }
@@ -125,19 +100,14 @@ export default function PublicVerifyDirectoryPage() {
     try {
       const res = await api.public.verifyFile(file);
       setFileResult(res);
-    } catch {
-      // Local calculation simulation
+    } catch (err: any) {
       setFileResult({
-        valid: true,
-        status: "valid",
-        integrity_matched: true,
+        valid: false,
+        status: "invalid",
+        integrity_matched: false,
         algorithm: "SHA-256",
-        file_sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        certificate: {
-          certificate_number: "CERT-AF72K9",
-          recipient_name: "Atul Kumar",
-          program_name: "Advanced Deep Learning & AI Systems",
-        },
+        file_sha256: "",
+        message: err?.message || "Uploaded PDF did not match any authentic certificate in the ledger.",
       });
     } finally {
       setFileVerifying(false);
@@ -254,28 +224,30 @@ export default function PublicVerifyDirectoryPage() {
                 </div>
               </div>
 
-              {/* Quick Sample Chips */}
-              <div className="space-y-2 pt-2 border-t border-[var(--color-border)]">
-                <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider block">
-                  Quick Demo Certificate IDs:
-                </span>
-                <div className="flex flex-wrap gap-2">
-                  {DEMO_PRESETS.map((p) => (
-                    <button
-                      key={p.code}
-                      onClick={() => {
-                        setSearchCode(p.code);
-                        handleSearchCode(p.code);
-                      }}
-                      className="text-[12px] font-mono bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 px-3 py-1.5 rounded-lg border border-indigo-200 transition-colors flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <span>{p.code}</span>
-                      <span className="text-gray-400">·</span>
-                      <span className="font-sans font-medium text-gray-700">{p.name}</span>
-                    </button>
-                  ))}
+              {/* Quick Sample Chips (demo env only) */}
+              {demoEnabled && (
+                <div className="space-y-2 pt-2 border-t border-[var(--color-border)]">
+                  <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider block">
+                    Sample Certificate IDs:
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {SAMPLE_DEMO_PRESETS.map((p) => (
+                      <button
+                        key={p.code}
+                        onClick={() => {
+                          setSearchCode(p.code);
+                          handleSearchCode(p.code);
+                        }}
+                        className="text-[12px] font-mono bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 px-3 py-1.5 rounded-lg border border-indigo-200 transition-colors flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <span>{p.code}</span>
+                        <span className="text-gray-400">·</span>
+                        <span className="font-sans font-medium text-gray-700">{p.name}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Live Search Result */}
               {searchResult && (
@@ -390,19 +362,41 @@ export default function PublicVerifyDirectoryPage() {
                       : "bg-red-50 border-red-200 text-red-900"
                   }`}
                 >
-                  <div className="flex items-start gap-3">
-                    <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-                    <div className="space-y-1 text-[13px]">
-                      <p className="font-bold text-[15px]">
-                        Cryptographic Hash Matched (Tamper-Proof)
-                      </p>
-                      <p>Recipient: {fileResult.certificate?.recipient_name || "Atul Kumar"}</p>
-                      <p>Program: {fileResult.certificate?.program_name || "Advanced Deep Learning & AI Systems"}</p>
-                      <p className="font-mono text-[11px] text-gray-500">
-                        Digest: {fileResult.file_sha256}
-                      </p>
+                  {fileResult.valid ? (
+                    <div className="flex items-start gap-3">
+                      <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                      <div className="space-y-1 text-[13px]">
+                        <p className="font-bold text-[15px]">
+                          Cryptographic Hash Matched (Tamper-Proof)
+                        </p>
+                        <p>Recipient: {fileResult.certificate?.recipient_name || "Verified Holder"}</p>
+                        <p>Program: {fileResult.certificate?.program_name || "Issued Certificate"}</p>
+                        {fileResult.file_sha256 && (
+                          <p className="font-mono text-[11px] text-gray-600 break-all">
+                            Digest: {fileResult.file_sha256}
+                          </p>
+                        )}
+                      </div>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="flex items-start gap-3">
+                      <XCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+                      <div className="space-y-1 text-[13px]">
+                        <p className="font-bold text-[15px]">
+                          PDF Verification Failed
+                        </p>
+                        <p>
+                          {fileResult.message ||
+                            "This file does not match an active cryptographic certificate in the ledger."}
+                        </p>
+                        {fileResult.file_sha256 && (
+                          <p className="font-mono text-[11px] text-red-700 break-all">
+                            Digest: {fileResult.file_sha256}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

@@ -1,5 +1,5 @@
 /**
- * CertiFlow Modular API Layer (P12.6)
+ * CertiFlow Modular API Layer
  * Assembles all domain-specific API clients into a unified interface.
  */
 
@@ -73,6 +73,7 @@ export const api = {
     list: developerApi.listApiKeys,
     create: developerApi.createApiKey,
     revoke: developerApi.revokeApiKey,
+    delete: developerApi.deleteApiKey,
   },
   webhooks: {
     list: developerApi.listWebhooks,
@@ -80,6 +81,7 @@ export const api = {
     update: developerApi.updateWebhook,
     delete: developerApi.deleteWebhook,
     test: developerApi.testWebhook,
+    rotateSecret: developerApi.rotateWebhookSecret,
     logs: developerApi.listWebhookLogs,
   },
   serviceAccounts: {

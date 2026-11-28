@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Download, ExternalLink, RotateCcw, Award } from "lucide-react";
+import { api } from "@/lib/api";
 import { CertificateStatusBadge } from "./CertificateStatusBadge";
 import type { Certificate } from "@/types";
 
@@ -94,8 +95,16 @@ export function CertificateTable({
                 </td>
                 <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                   <div className="flex items-center justify-end gap-1">
+                    <button
+                      type="button"
+                      onClick={() => api.certificates.downloadPdf(cert.id, `${cert.certificate_number || cert.id}.pdf`).catch(() => {})}
+                      title="Download PDF"
+                      className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                    </button>
                     <Link
-                      href={`/verify/${cert.id}`}
+                      href={`/verify/${encodeURIComponent(cert.verification_code || cert.certificate_number || cert.id)}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       title="Verify publicly"

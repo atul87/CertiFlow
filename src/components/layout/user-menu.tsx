@@ -35,10 +35,10 @@ export function UserMenu() {
         </div>
         <div className="flex-1 min-w-0">
           <p className="text-[12px] font-semibold text-[#C0C0D0] truncate">
-            {user?.name || "Admin User"}
+            {user?.name || "Account"}
           </p>
           <p className="text-[10px] text-[#6B6B80] truncate">
-            {user?.email || "demo@certiflow.io"}
+            {user?.email || ""}
           </p>
         </div>
         <ChevronUp
@@ -51,8 +51,8 @@ export function UserMenu() {
       {open && (
         <div className="absolute left-0 right-0 bottom-full mb-1.5 bg-[#16161A] border border-white/10 rounded-xl shadow-2xl py-1.5 z-50 animate-in fade-in slide-in-from-bottom-2 duration-100">
           <div className="px-3 py-1.5 border-b border-white/6">
-            <p className="text-[11px] font-semibold text-white truncate">{user?.name || "Admin User"}</p>
-            <p className="text-[10px] text-[#6B6B80] truncate">{user?.email || "demo@certiflow.io"}</p>
+            <p className="text-[11px] font-semibold text-white truncate">{user?.name || "Account"}</p>
+            <p className="text-[10px] text-[#6B6B80] truncate">{user?.email || ""}</p>
           </div>
 
           <div className="p-1 space-y-0.5">

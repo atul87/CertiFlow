@@ -25,7 +25,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { api } from "@/lib/api-client";
+import { api, tokenStorage } from "@/lib/api-client";
 import type { Template, TemplateStatus } from "@/types";
 
 // ─── Skeleton ─────────────────────────────────────────────────────────────────
@@ -285,22 +285,25 @@ function CreateTemplateModal({
       const created = await api.templates.create(payload);
       onCreated(created);
     } catch (err: any) {
-      // Demo mode fallback
-      const mock: Template = {
-        id: `tmpl-${Date.now()}`,
-        name: name.trim(),
-        description: description.trim(),
-        status: "draft",
-        width_mm: orientation === "landscape" ? 297 : 210,
-        height_mm: orientation === "landscape" ? 210 : 297,
-        orientation,
-        current_version_id: `ver-${Date.now()}`,
-        version_number: 1,
-        variable_tags: ["recipient_name", "program_name", "issue_date", "certificate_id"],
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      };
-      onCreated(mock);
+      if (tokenStorage.isDemoMode()) {
+        const mock: Template = {
+          id: `tmpl-${Date.now()}`,
+          name: name.trim(),
+          description: description.trim(),
+          status: "draft",
+          width_mm: orientation === "landscape" ? 297 : 210,
+          height_mm: orientation === "landscape" ? 210 : 297,
+          orientation,
+          current_version_id: `ver-${Date.now()}`,
+          version_number: 1,
+          variable_tags: ["recipient_name", "program_name", "issue_date", "certificate_id"],
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        };
+        onCreated(mock);
+      } else {
+        setError(err instanceof Error ? err.message : "Failed to create template.");
+      }
     } finally {
       setLoading(false);
     }
@@ -445,6 +448,7 @@ function CreateTemplateModal({
 export default function TemplatesPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [filter, setFilter] = useState<"all" | TemplateStatus>("all");
   const [search, setSearch] = useState("");
@@ -453,12 +457,8 @@ export default function TemplatesPage() {
 
   const loadTemplates = useCallback(async () => {
     setLoading(true);
-    try {
-      const res = await api.templates.list();
-      const items: Template[] = res?.items || (Array.isArray(res) ? res : []);
-      setTemplates(items);
-    } catch {
-      // Demo data
+    setErrorMsg(null);
+    if (tokenStorage.isDemoMode()) {
       setTemplates([
         {
           id: "tmpl-001",
@@ -504,35 +504,18 @@ export default function TemplatesPage() {
           created_at: "2026-09-22T10:00:00.000Z",
           updated_at: "2026-09-29T15:00:00.000Z",
         },
-        {
-          id: "tmpl-004",
-          name: "Hackathon Winner",
-          description: "Competition placement and achievement recognition",
-          status: "draft",
-          width_mm: 210,
-          height_mm: 297,
-          orientation: "portrait",
-          current_version_id: "ver-004",
-          version_number: 1,
-          variable_tags: ["recipient_name", "placement", "project_name", "event_date"],
-          created_at: "2026-09-26T10:00:00.000Z",
-          updated_at: "2026-09-29T12:00:00.000Z",
-        },
-        {
-          id: "tmpl-005",
-          name: "Legacy Training Certificate",
-          description: "Old format — replaced by ML Workshop template",
-          status: "archived",
-          width_mm: 297,
-          height_mm: 210,
-          orientation: "landscape",
-          current_version_id: "ver-005",
-          version_number: 4,
-          variable_tags: ["recipient_name", "course", "issue_date"],
-          created_at: "2026-06-30T10:00:00.000Z",
-          updated_at: "2026-08-15T10:00:00.000Z",
-        },
       ]);
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const res = await api.templates.list();
+      const items: Template[] = res?.items || (Array.isArray(res) ? res : []);
+      setTemplates(items);
+    } catch (err) {
+      setTemplates([]);
+      setErrorMsg(err instanceof Error ? err.message : "Failed to load templates.");
     } finally {
       setLoading(false);
     }
@@ -542,6 +525,7 @@ export default function TemplatesPage() {
 
   const handleAction = async (action: string, id: string) => {
     setActionLoading(id);
+    setErrorMsg(null);
     try {
       if (action === "publish") {
         await api.templates.publish(id);
@@ -557,25 +541,26 @@ export default function TemplatesPage() {
         const dup = await api.templates.duplicate(id);
         setTemplates((prev) => [dup, ...prev]);
       } else if (action === "delete") {
-        if (!confirm("Delete this template? This cannot be undone.")) return;
         await api.templates.delete(id);
         setTemplates((prev) => prev.filter((t) => t.id !== id));
       } else if (action === "preview") {
-        window.open(`/app/projects/${id}`, "_blank");
+        window.open(`/app/templates/${id}`, "_blank");
       }
-    } catch {
-      // Demo mode: apply optimistic update
-      if (action === "publish") {
-        setTemplates((prev) =>
-          prev.map((t) => (t.id === id ? { ...t, status: "published" } : t))
-        );
-      } else if (action === "archive") {
-        setTemplates((prev) =>
-          prev.map((t) => (t.id === id ? { ...t, status: "archived" } : t))
-        );
-      } else if (action === "delete") {
-        if (!confirm("Delete this template? This cannot be undone.")) return;
-        setTemplates((prev) => prev.filter((t) => t.id !== id));
+    } catch (err) {
+      if (tokenStorage.isDemoMode()) {
+        if (action === "publish") {
+          setTemplates((prev) =>
+            prev.map((t) => (t.id === id ? { ...t, status: "published" } : t))
+          );
+        } else if (action === "archive") {
+          setTemplates((prev) =>
+            prev.map((t) => (t.id === id ? { ...t, status: "archived" } : t))
+          );
+        } else if (action === "delete") {
+          setTemplates((prev) => prev.filter((t) => t.id !== id));
+        }
+      } else {
+        setErrorMsg(err instanceof Error ? err.message : `Failed to ${action} template.`);
       }
     } finally {
       setActionLoading(null);
@@ -628,6 +613,13 @@ export default function TemplatesPage() {
           </Button>
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-[13px] text-red-700 flex items-center justify-between">
+          <span>{errorMsg}</span>
+          <button onClick={() => setErrorMsg(null)} className="text-[12px] font-semibold hover:underline">Dismiss</button>
+        </div>
+      )}
 
       {/* Tabs + Search row */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">

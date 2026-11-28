@@ -1,9 +1,7 @@
 from __future__ import annotations
-import os
 import asyncio
 import logging
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Optional, Dict, Any, Tuple
 
 from app.core.config import settings
@@ -112,14 +110,9 @@ class ReportService:
 
             # Save report to storage
             filename = f"report_{report_type}_{report_job_id}.{fmt}"
-            rel_dir = Path("reports") / org_id
-            target_dir = StorageService.get_base_dir() / rel_dir
-            target_dir.mkdir(parents=True, exist_ok=True)
-            target_path = target_dir / filename
-            with open(target_path, "wb") as f:
-                f.write(file_bytes)
-
-            storage_key = str((rel_dir / filename).as_posix())
+            storage_key = f"reports/{org_id}/{filename}"
+            media_type = "text/csv" if fmt == "csv" else "application/pdf"
+            await StorageService.save_bytes(storage_key, file_bytes, content_type=media_type)
             file_size = len(file_bytes)
 
             updated = await ReportJobRepository.update_status(
@@ -184,7 +177,10 @@ class ReportService:
         if not storage_key:
             raise NotFoundError(message="Report file not found", code="FILE_NOT_FOUND")
 
-        content = StorageService.read_file(storage_key)
+        try:
+            content = await StorageService.read_bytes(storage_key)
+        except FileNotFoundError as exc:
+            raise NotFoundError(message="Report file missing from storage", code="FILE_NOT_FOUND") from exc
         if not content:
             raise NotFoundError(message="Report file missing from storage", code="FILE_NOT_FOUND")
 
@@ -193,3 +189,25 @@ class ReportService:
         filename = f"report_{job.get('type')}_{report_job_id}.{fmt}"
 
         return content, filename, media_type
+
+    @classmethod
+    async def delete_report(cls, report_job_id: str, org_id: str, user_id: str) -> bool:
+        deleted = await ReportJobRepository.delete_by_id(report_job_id, org_id)
+        if not deleted:
+            raise NotFoundError(message="Report job not found", code="REPORT_NOT_FOUND")
+
+        storage_key = deleted.get("storage_key")
+        if storage_key:
+            try:
+                await StorageService.delete_bytes(storage_key)
+            except Exception as exc:
+                logger.warning("Failed to remove deleted report artifact %s: %s", storage_key, exc)
+
+        await AuditLogRepository.log_event(
+            action="report_job.deleted",
+            resource_type="report_job",
+            resource_id=report_job_id,
+            organization_id=org_id,
+            user_id=user_id,
+        )
+        return True

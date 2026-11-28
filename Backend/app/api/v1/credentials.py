@@ -18,8 +18,8 @@ async def issue_credential(
     body: CredentialCreateRequest,
     context: Dict[str, Any] = Depends(get_current_user_and_org)
 ):
-    org_id = context["organization"]["id"]
-    user_id = context["user"]["id"]
+    org_id = context.get("org_id") or context["organization"]["id"]
+    user_id = context.get("user_id") or context["user"]["id"]
     evidence_dicts = [e.model_dump() for e in body.evidence] if body.evidence else None
 
     cred = await CredentialService.issue_credential_for_certificate(
@@ -42,7 +42,7 @@ async def list_credentials(
     achievement_id: Optional[str] = Query(None),
     context: Dict[str, Any] = Depends(get_current_user_and_org)
 ):
-    org_id = context["organization"]["id"]
+    org_id = context.get("org_id") or context["organization"]["id"]
     items, total = await CredentialService.list_credentials(
         organization_id=org_id,
         skip=skip,
@@ -63,7 +63,7 @@ async def get_credential(
     credential_id: str,
     context: Dict[str, Any] = Depends(get_current_user_and_org)
 ):
-    org_id = context["organization"]["id"]
+    org_id = context.get("org_id") or context["organization"]["id"]
     cred = await CredentialService.get_credential_by_id(credential_id, org_id)
     return APIResponse.ok(CredentialResponse(**cred))
 
@@ -74,8 +74,8 @@ async def revoke_credential(
     body: CredentialRevokeRequest,
     context: Dict[str, Any] = Depends(get_current_user_and_org)
 ):
-    org_id = context["organization"]["id"]
-    user_id = context["user"]["id"]
+    org_id = context.get("org_id") or context["organization"]["id"]
+    user_id = context.get("user_id") or context["user"]["id"]
     revoked = await CredentialService.revoke_credential(
         credential_id=credential_id,
         organization_id=org_id,
@@ -91,8 +91,8 @@ async def suspend_credential(
     body: CredentialRevokeRequest,
     context: Dict[str, Any] = Depends(get_current_user_and_org)
 ):
-    org_id = context["organization"]["id"]
-    user_id = context["user"]["id"]
+    org_id = context.get("org_id") or context["organization"]["id"]
+    user_id = context.get("user_id") or context["user"]["id"]
     suspended = await CredentialService.suspend_credential(
         credential_id=credential_id,
         organization_id=org_id,
@@ -107,8 +107,8 @@ async def restore_credential(
     credential_id: str,
     context: Dict[str, Any] = Depends(get_current_user_and_org)
 ):
-    org_id = context["organization"]["id"]
-    user_id = context["user"]["id"]
+    org_id = context.get("org_id") or context["organization"]["id"]
+    user_id = context.get("user_id") or context["user"]["id"]
     restored = await CredentialService.restore_credential(
         credential_id=credential_id,
         organization_id=org_id,

@@ -28,7 +28,7 @@ import {
   PauseCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { api } from "@/lib/api-client";
+import { api, tokenStorage } from "@/lib/api-client";
 import type { DigitalCredential, Achievement, IssuerProfile, SigningKey, CredentialStatus } from "@/types";
 
 // ─── Skeleton ─────────────────────────────────────────────────────────────────
@@ -197,9 +197,10 @@ function AchievementCard({ ach, onDelete }: { ach: Achievement; onDelete: (id: s
 }
 
 // ─── Issuer Profile Panel ─────────────────────────────────────────────────────
-function IssuerPanel({ profile }: { profile: IssuerProfile | null }) {
+function IssuerPanel({ profile, onRotated, onError }: { profile: IssuerProfile | null; onRotated?: () => void; onError?: (msg: string) => void }) {
   const [rotating, setRotating] = useState(false);
   const [rotated, setRotated] = useState(false);
+  const [confirmRotate, setConfirmRotate] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
 
   const copy = (val: string, key: string) => {
@@ -209,19 +210,28 @@ function IssuerPanel({ profile }: { profile: IssuerProfile | null }) {
   };
 
   const handleRotate = async () => {
-    if (!confirm("Rotate signing key? The old key will be archived. Outstanding credentials remain valid.")) return;
     setRotating(true);
     try {
-      await api.credentials.rotateKey();
+      if (!tokenStorage.isDemoMode()) {
+        await api.credentials.rotateKey();
+      }
       setRotated(true);
-    } catch {
-      setRotated(true);
+      setConfirmRotate(false);
+      onRotated?.();
+    } catch (err) {
+      onError?.(err instanceof Error ? err.message : "Failed to rotate signing key.");
     } finally {
       setRotating(false);
     }
   };
 
-  if (!profile) return <div className="p-8 text-center"><Skeleton className="h-48 w-full" /></div>;
+  if (!profile) {
+    return (
+      <div className="bg-white rounded-2xl border border-[var(--color-border)] p-8 text-center text-[13px] text-[var(--color-text-secondary)]">
+        No issuer profile configured yet.
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -279,15 +289,26 @@ function IssuerPanel({ profile }: { profile: IssuerProfile | null }) {
               Rotate the active Ed25519 signing key. Previous credentials remain cryptographically valid.
             </p>
           </div>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={handleRotate}
-            loading={rotating}
-            className={rotated ? "!border-emerald-300 !text-emerald-700" : ""}
-          >
-            {rotated ? <><CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />Rotated</> : <><RotateCcw className="w-3.5 h-3.5 mr-1.5" />Rotate Key</>}
-          </Button>
+          {confirmRotate ? (
+            <div className="flex items-center gap-2">
+              <Button variant="secondary" size="sm" onClick={handleRotate} loading={rotating} className="!border-red-300 !text-red-700">
+                Confirm Rotate
+              </Button>
+              <Button variant="secondary" size="sm" onClick={() => setConfirmRotate(false)}>
+                Cancel
+              </Button>
+            </div>
+          ) : (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setConfirmRotate(true)}
+              loading={rotating}
+              className={rotated ? "!border-emerald-300 !text-emerald-700" : ""}
+            >
+              {rotated ? <><CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />Rotated</> : <><RotateCcw className="w-3.5 h-3.5 mr-1.5" />Rotate Key</>}
+            </Button>
+          )}
         </div>
         <div className="mt-4 p-3 bg-amber-50 border border-amber-200 rounded-xl text-[12px] text-amber-700 flex items-start gap-2">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
@@ -342,29 +363,35 @@ function KeysPanel({ keys }: { keys: SigningKey[] }) {
 function CreateAchievementModal({ onClose, onCreated }: { onClose: () => void; onCreated: (a: Achievement) => void }) {
   const [form, setForm] = useState({ name: "", description: "", criteria: "", skills: "" });
   const [loading, setLoading] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
+    setModalError(null);
     try {
-      const res = await api.credentials.createAchievement({
-        name: form.name,
-        description: form.description,
-        criteria: form.criteria,
-        skills: form.skills.split(",").map(s => s.trim()).filter(Boolean),
-      });
-      onCreated(res);
-    } catch {
-      onCreated({
-        id: `ach-${Date.now()}`,
-        name: form.name,
-        description: form.description,
-        criteria: form.criteria,
-        skills: form.skills.split(",").map(s => s.trim()).filter(Boolean),
-        type: "Assertion",
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      });
+      if (tokenStorage.isDemoMode()) {
+        onCreated({
+          id: `ach-${Date.now()}`,
+          name: form.name,
+          description: form.description,
+          criteria: form.criteria,
+          skills: form.skills.split(",").map(s => s.trim()).filter(Boolean),
+          type: "Assertion",
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        });
+      } else {
+        const res = await api.credentials.createAchievement({
+          name: form.name,
+          description: form.description,
+          criteria: form.criteria,
+          skills: form.skills.split(",").map(s => s.trim()).filter(Boolean),
+        });
+        onCreated(res);
+      }
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : "Failed to create achievement.");
     } finally {
       setLoading(false);
     }
@@ -381,6 +408,11 @@ function CreateAchievementModal({ onClose, onCreated }: { onClose: () => void; o
           <button onClick={onClose} className="text-gray-400 hover:text-gray-700 p-1.5 rounded-lg hover:bg-gray-100 text-[20px] leading-none">×</button>
         </div>
         <form onSubmit={handleSubmit} className="px-6 py-5 space-y-4">
+          {modalError && (
+            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-[12px] text-red-700">
+              {modalError}
+            </div>
+          )}
           {[
             { key: "name", label: "Achievement Name", placeholder: "e.g. Machine Learning Specialist", required: true },
             { key: "description", label: "Description", placeholder: "What does this achievement recognise?", required: true },
@@ -416,15 +448,30 @@ function CreateAchievementModal({ onClose, onCreated }: { onClose: () => void; o
 export default function CredentialsPage() {
   const [tab, setTab] = useState<Tab>("credentials");
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [credentials, setCredentials] = useState<DigitalCredential[]>([]);
   const [achievements, setAchievements] = useState<Achievement[]>([]);
   const [issuerProfile, setIssuerProfile] = useState<IssuerProfile | null>(null);
   const [signingKeys, setSigningKeys] = useState<SigningKey[]>([]);
   const [search, setSearch] = useState("");
   const [showCreateAch, setShowCreateAch] = useState(false);
+  const [revokeTargetId, setRevokeTargetId] = useState<string | null>(null);
+  const [revokeReason, setRevokeReason] = useState("");
+  const [revoking, setRevoking] = useState(false);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
+    setErrorMsg(null);
+    if (tokenStorage.isDemoMode()) {
+      setCredentials(DEMO_CREDENTIALS);
+      setAchievements(DEMO_ACHIEVEMENTS);
+      setIssuerProfile(DEMO_ISSUER);
+      setSigningKeys(DEMO_KEYS);
+      setLoading(false);
+      return;
+    }
+
     try {
       const [credsRes, achRes, profileRes, keysRes] = await Promise.allSettled([
         api.credentials.list({ limit: 50 }),
@@ -432,15 +479,38 @@ export default function CredentialsPage() {
         api.credentials.getIssuerProfile(),
         api.credentials.getKeys(),
       ]);
-      setCredentials(credsRes.status === "fulfilled" ? ((credsRes.value as any)?.items || (Array.isArray(credsRes.value) ? credsRes.value : [])) : DEMO_CREDENTIALS);
-      setAchievements(achRes.status === "fulfilled" ? ((achRes.value as any)?.items || (Array.isArray(achRes.value) ? achRes.value : [])) : DEMO_ACHIEVEMENTS);
-      setIssuerProfile(profileRes.status === "fulfilled" ? profileRes.value : DEMO_ISSUER);
-      setSigningKeys(keysRes.status === "fulfilled" ? ((keysRes.value as any)?.items || (Array.isArray(keysRes.value) ? keysRes.value : [])) : DEMO_KEYS);
-    } catch {
-      setCredentials(DEMO_CREDENTIALS);
-      setAchievements(DEMO_ACHIEVEMENTS);
-      setIssuerProfile(DEMO_ISSUER);
-      setSigningKeys(DEMO_KEYS);
+      const errParts: string[] = [];
+      if (credsRes.status === "fulfilled") {
+        setCredentials((credsRes.value as any)?.items || (Array.isArray(credsRes.value) ? credsRes.value : []));
+      } else {
+        setCredentials([]);
+        errParts.push("credentials");
+      }
+      if (achRes.status === "fulfilled") {
+        setAchievements((achRes.value as any)?.items || (Array.isArray(achRes.value) ? achRes.value : []));
+      } else {
+        setAchievements([]);
+        errParts.push("achievements");
+      }
+      if (profileRes.status === "fulfilled") {
+        setIssuerProfile(profileRes.value);
+      } else {
+        setIssuerProfile(null);
+      }
+      if (keysRes.status === "fulfilled") {
+        setSigningKeys((keysRes.value as any)?.items || (Array.isArray(keysRes.value) ? keysRes.value : []));
+      } else {
+        setSigningKeys([]);
+      }
+      if (errParts.length > 0) {
+        setErrorMsg(`Failed to load ${errParts.join(" and ")} from the server.`);
+      }
+    } catch (err) {
+      setCredentials([]);
+      setAchievements([]);
+      setIssuerProfile(null);
+      setSigningKeys([]);
+      setErrorMsg(err instanceof Error ? err.message : "Failed to load digital credentials.");
     } finally {
       setLoading(false);
     }
@@ -448,16 +518,47 @@ export default function CredentialsPage() {
 
   useEffect(() => { loadAll(); }, [loadAll]);
 
-  const handleRevokeCredential = async (id: string) => {
-    const reason = prompt("Revocation reason:");
-    if (reason === null) return;
-    try { await api.credentials.revoke(id, reason); } catch { /* demo */ }
-    setCredentials(prev => prev.map(c => c.id === id ? { ...c, status: "revoked" as CredentialStatus } : c));
+  const handleRevokeCredential = (id: string) => {
+    setRevokeTargetId(id);
+    setRevokeReason("");
+  };
+
+  const submitRevokeCredential = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!revokeTargetId) return;
+    const reason = revokeReason.trim();
+    if (reason.length < 3) {
+      setErrorMsg("Revocation reason must be at least 3 characters.");
+      return;
+    }
+    setRevoking(true);
+    setErrorMsg(null);
+    try {
+      if (!tokenStorage.isDemoMode()) {
+        await api.credentials.revoke(revokeTargetId, reason);
+      }
+      setCredentials(prev => prev.map(c => c.id === revokeTargetId ? { ...c, status: "revoked" as CredentialStatus } : c));
+      setStatusMsg("Credential revoked.");
+      setRevokeTargetId(null);
+      setRevokeReason("");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to revoke credential.");
+    } finally {
+      setRevoking(false);
+    }
   };
 
   const handleRestoreCredential = async (id: string) => {
-    try { await api.credentials.restore(id); } catch { /* demo */ }
-    setCredentials(prev => prev.map(c => c.id === id ? { ...c, status: "active" as CredentialStatus } : c));
+    setErrorMsg(null);
+    try {
+      if (!tokenStorage.isDemoMode()) {
+        await api.credentials.restore(id);
+      }
+      setCredentials(prev => prev.map(c => c.id === id ? { ...c, status: "active" as CredentialStatus } : c));
+      setStatusMsg("Credential restored.");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to restore credential.");
+    }
   };
 
   const filteredCreds = credentials.filter(c =>
@@ -490,6 +591,19 @@ export default function CredentialsPage() {
           )}
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-[13px] text-red-700 flex items-center justify-between">
+          <span>{errorMsg}</span>
+          <button onClick={() => setErrorMsg(null)} className="text-[12px] font-semibold hover:underline">Dismiss</button>
+        </div>
+      )}
+      {statusMsg && (
+        <div className="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-[13px] text-emerald-700 flex items-center justify-between">
+          <span>{statusMsg}</span>
+          <button onClick={() => setStatusMsg(null)} className="text-[12px] font-semibold hover:underline">Dismiss</button>
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex items-center gap-0.5 bg-gray-100/70 rounded-xl p-1 w-fit flex-wrap">
@@ -571,7 +685,16 @@ export default function CredentialsPage() {
       )}
 
       {/* ── Issuer tab ───────────────────────────────────────────────────── */}
-      {tab === "issuer" && <IssuerPanel profile={issuerProfile} />}
+      {tab === "issuer" && (
+        <IssuerPanel
+          profile={issuerProfile}
+          onRotated={() => {
+            setStatusMsg("Issuer signing key rotated.");
+            loadAll();
+          }}
+          onError={setErrorMsg}
+        />
+      )}
 
       {/* ── Keys tab ─────────────────────────────────────────────────────── */}
       {tab === "keys" && <KeysPanel keys={signingKeys} />}
@@ -580,8 +703,30 @@ export default function CredentialsPage() {
       {showCreateAch && (
         <CreateAchievementModal
           onClose={() => setShowCreateAch(false)}
-          onCreated={a => { setAchievements(prev => [a, ...prev]); setShowCreateAch(false); }}
+          onCreated={a => { setAchievements(prev => [a, ...prev]); setShowCreateAch(false); setStatusMsg(`Achievement "${a.name}" created.`); }}
         />
+      )}
+      {revokeTargetId && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={e => { if (e.target === e.currentTarget) setRevokeTargetId(null); }}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md border border-[var(--color-border)] p-6">
+            <h2 className="text-[17px] font-bold text-[var(--color-text)] mb-1">Revoke Digital Credential</h2>
+            <p className="text-[13px] text-[var(--color-text-secondary)] mb-4">Provide a revocation reason (minimum 3 characters).</p>
+            <form onSubmit={submitRevokeCredential} className="space-y-4">
+              <input
+                required
+                minLength={3}
+                value={revokeReason}
+                onChange={e => setRevokeReason(e.target.value)}
+                placeholder="e.g. Issued in error or superseded"
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[var(--color-border)] text-[14px] bg-[var(--color-background)] focus:outline-none focus:border-[var(--color-primary)]"
+              />
+              <div className="flex gap-3">
+                <button type="button" onClick={() => setRevokeTargetId(null)} className="flex-1 px-4 py-2 rounded-lg border border-[var(--color-border)] text-[13px] font-semibold text-[var(--color-text-secondary)]">Cancel</button>
+                <Button type="submit" loading={revoking} className="flex-1 justify-center bg-red-600 hover:bg-red-700 text-white">Revoke</Button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );

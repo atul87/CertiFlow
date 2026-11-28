@@ -1,0 +1,14 @@
+node_modules
+.next
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+Backend
+playwright-report
+test-results
+.playwright-mcp
+coverage
+*.log
+.turbo

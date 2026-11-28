@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { CreditCard, ChevronRight } from "lucide-react";
 import { UsageMeters } from "@/types";
+import { tokenStorage } from "@/lib/api-client";
 
 interface UsageOverviewProps {
   usage?: UsageMeters | null;
@@ -10,12 +11,17 @@ interface UsageOverviewProps {
 }
 
 export function UsageOverview({ usage, isLoading }: UsageOverviewProps) {
-  const meters = usage?.meters && usage.meters.length > 0 ? usage.meters : [
-    { id: "certs", label: "Certificates", used: 24850, limit: 50000, unit: "issued", color: "bg-indigo-600" },
-    { id: "emails", label: "Emails Sent", used: 23100, limit: 50000, unit: "sent", color: "bg-sky-500" },
-    { id: "storage", label: "Storage", used: 1.2, limit: 25, unit: "GB", color: "bg-emerald-500" },
-    { id: "api", label: "API Requests", used: 48200, limit: 100000, unit: "reqs", color: "bg-purple-500" },
-  ];
+  const demo = tokenStorage.isDemoMode();
+  const meters = usage?.meters && usage.meters.length > 0
+    ? usage.meters
+    : demo
+    ? [
+        { id: "certs", label: "Certificates", used: 24850, limit: 50000, unit: "issued", color: "bg-indigo-600" },
+        { id: "emails", label: "Emails Sent", used: 23100, limit: 50000, unit: "sent", color: "bg-sky-500" },
+        { id: "storage", label: "Storage", used: 1.2, limit: 25, unit: "GB", color: "bg-emerald-500" },
+        { id: "api", label: "API Requests", used: 48200, limit: 100000, unit: "reqs", color: "bg-purple-500" },
+      ]
+    : [];
 
   return (
     <div className="bg-white rounded-2xl border border-[var(--color-border)] p-6 shadow-xs">
@@ -47,6 +53,10 @@ export function UsageOverview({ usage, isLoading }: UsageOverviewProps) {
             </div>
           ))}
         </div>
+      ) : meters.length === 0 ? (
+        <p className="text-[13px] text-[var(--color-text-secondary)] py-4 text-center">
+          Usage quota metrics unavailable.
+        </p>
       ) : (
         <div className="space-y-3.5">
           {meters.map((m) => {

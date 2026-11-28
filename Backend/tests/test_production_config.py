@@ -1,6 +1,9 @@
 import pytest
+from cryptography.fernet import Fernet
 from pydantic import ValidationError
 from app.core.config import Settings
+
+VALID_TEST_FERNET_KEY = Fernet.generate_key().decode("utf-8")
 
 
 def test_production_rejects_default_jwt_secret():
@@ -10,6 +13,7 @@ def test_production_rejects_default_jwt_secret():
             APP_ENV="production",
             DEBUG=False,
             ALLOW_DEMO_AUTH=False,
+            ENCRYPTION_KEY=VALID_TEST_FERNET_KEY,
             JWT_SECRET_KEY="certiflow-local-dev-jwt-secret-key-must-be-long-and-secure-32chars",
             SIGNED_URL_SECRET="secure-random-signed-url-secret-32ch",
             WEBHOOK_SIGNING_SECRET="secure-random-webhook-secret-32ch",
@@ -24,6 +28,7 @@ def test_production_rejects_short_jwt_secret():
             APP_ENV="production",
             DEBUG=False,
             ALLOW_DEMO_AUTH=False,
+            ENCRYPTION_KEY=VALID_TEST_FERNET_KEY,
             JWT_SECRET_KEY="short-secret",
             SIGNED_URL_SECRET="secure-random-signed-url-secret-32ch",
             WEBHOOK_SIGNING_SECRET="secure-random-webhook-secret-32ch",
@@ -38,6 +43,7 @@ def test_production_rejects_debug_mode():
             APP_ENV="production",
             DEBUG=True,
             ALLOW_DEMO_AUTH=False,
+            ENCRYPTION_KEY=VALID_TEST_FERNET_KEY,
             JWT_SECRET_KEY="a" * 40,
             SIGNED_URL_SECRET="b" * 32,
             WEBHOOK_SIGNING_SECRET="c" * 32,
@@ -52,11 +58,27 @@ def test_production_rejects_demo_auth():
             APP_ENV="production",
             DEBUG=False,
             ALLOW_DEMO_AUTH=True,
+            ENCRYPTION_KEY=VALID_TEST_FERNET_KEY,
             JWT_SECRET_KEY="a" * 40,
             SIGNED_URL_SECRET="b" * 32,
             WEBHOOK_SIGNING_SECRET="c" * 32,
         )
     assert "ALLOW_DEMO_AUTH must be False in production" in str(exc_info.value)
+
+
+def test_production_rejects_missing_encryption_key():
+    """Verify that Settings fails startup in production when ENCRYPTION_KEY is missing."""
+    with pytest.raises(ValidationError) as exc_info:
+        Settings(
+            APP_ENV="production",
+            DEBUG=False,
+            ALLOW_DEMO_AUTH=False,
+            ENCRYPTION_KEY=None,
+            JWT_SECRET_KEY="x" * 64,
+            SIGNED_URL_SECRET="y" * 32,
+            WEBHOOK_SIGNING_SECRET="z" * 32,
+        )
+    assert "ENCRYPTION_KEY must be configured" in str(exc_info.value)
 
 
 def test_production_accepts_valid_hardened_config():
@@ -65,6 +87,7 @@ def test_production_accepts_valid_hardened_config():
         APP_ENV="production",
         DEBUG=False,
         ALLOW_DEMO_AUTH=False,
+        ENCRYPTION_KEY=VALID_TEST_FERNET_KEY,
         JWT_SECRET_KEY="x" * 64,
         SIGNED_URL_SECRET="y" * 32,
         WEBHOOK_SIGNING_SECRET="z" * 32,

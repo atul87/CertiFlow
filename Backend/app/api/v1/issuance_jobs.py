@@ -296,13 +296,14 @@ async def download_job_zip(
             code="ZIP_NOT_READY",
         )
 
-    zip_file_path = Path(StorageService.get_base_dir()) / "zips" / org_id / job_id / "certificates.zip"
-    if not zip_file_path.exists():
-        raise NotFoundError(message="ZIP file not found on storage", code="ZIP_NOT_FOUND")
+    zip_key = f"zips/{org_id}/{job_id}/certificates.zip"
+    try:
+        zip_bytes = await StorageService.read_bytes(zip_key)
+    except FileNotFoundError as exc:
+        raise NotFoundError(message="ZIP file not found on storage", code="ZIP_NOT_FOUND") from exc
 
-    file_bytes = zip_file_path.read_bytes()
     return StreamingResponse(
-        io.BytesIO(file_bytes),
+        iter([zip_bytes]),
         media_type="application/zip",
         headers={
             "Content-Disposition": f'attachment; filename="certificates-{job_id}.zip"'

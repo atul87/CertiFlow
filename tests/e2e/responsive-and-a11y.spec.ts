@@ -31,13 +31,17 @@ test.describe("Responsive & Accessibility Gate", () => {
       expect(maxScrollLeft).toBe(0); // Zero horizontal scroll
     });
 
-    test(`renders verification badge cleanly at ${vp.name}`, async ({ page }) => {
+    test(`renders public verification portal cleanly at ${vp.name}`, async ({ page }) => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
-      await page.goto("/verify/CERT-AF72K9");
-      await page.waitForLoadState("domcontentloaded");
+      await page.goto("/verify");
+      await page.waitForLoadState("networkidle");
 
-      await expect(page.getByText("Public Ledger Active")).toBeVisible();
-      await expect(page.getByText("Atul Kumar").first()).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      const maxScrollLeft = await page.evaluate(() => {
+        window.scrollBy(1000, 0);
+        return window.scrollX;
+      });
+      expect(maxScrollLeft).toBe(0);
     });
   }
 

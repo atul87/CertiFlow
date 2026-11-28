@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { api, tokenStorage, orgStorage } from "@/lib/api-client";
+import { api, tokenStorage, orgStorage, isDemoAuthEnabled } from "@/lib/api-client";
 
 export interface AuthUser {
   id: string;
@@ -29,17 +29,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
 
-  const isAuthRoute = pathname === "/login" || pathname === "/signup" || pathname.startsWith("/forgot-password") || pathname.startsWith("/reset-password");
+  const isAuthRoute =
+    pathname === "/login" ||
+    pathname === "/signup" ||
+    pathname.startsWith("/forgot-password") ||
+    pathname.startsWith("/reset-password");
   const isAppRoute = pathname.startsWith("/app");
 
   const refreshUser = useCallback(async () => {
-    if (tokenStorage.isDemoMode()) {
+    if (isDemoAuthEnabled() && tokenStorage.isDemoMode()) {
       setUser({
         id: "usr_demo_01",
-        email: "admin@certiflow.io",
-        name: "Admin User",
+        email: "demo@certiflow.io",
+        name: "Demo Administrator",
         role: "owner",
       });
+      setIsLoading(false);
+      return;
+    }
+
+    // Avoid firing unauthenticated /auth/me probes on public marketing/verify routes
+    // unless a token or session indicator exists.
+    if (!isAppRoute && !isAuthRoute && !tokenStorage.isAuthenticated()) {
+      setUser(null);
       setIsLoading(false);
       return;
     }
@@ -47,23 +59,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const resp = await api.auth.me();
       const u = (resp as any)?.user || resp;
+      const org = (resp as any)?.organization;
+      if (org?.id) {
+        orgStorage.setOrgId(org.id);
+      }
       setUser(u);
     } catch {
+      tokenStorage.clearTokens();
+      orgStorage.clearOrgId();
       setUser(null);
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [isAppRoute, isAuthRoute]);
 
   useEffect(() => {
     refreshUser();
   }, [refreshUser]);
 
-  // Auth redirection logic based on verified server session (P13.1)
   useEffect(() => {
     if (isLoading) return;
 
-    const authenticated = !!user || tokenStorage.isDemoMode();
+    const authenticated = Boolean(user) || (isDemoAuthEnabled() && tokenStorage.isDemoMode());
 
     if (isAppRoute && !authenticated) {
       router.push(`/login?redirect=${encodeURIComponent(pathname)}`);
@@ -76,7 +93,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await api.auth.logout();
     } catch {
-      // ignore
+      // ignore network errors during client cleanup
     } finally {
       tokenStorage.clearTokens();
       orgStorage.clearOrgId();
@@ -90,7 +107,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         user,
         isLoading,
-        isAuthenticated: !!user || tokenStorage.isAuthenticated(),
+        isAuthenticated: Boolean(user) || tokenStorage.isAuthenticated(),
         logout,
         refreshUser,
       }}

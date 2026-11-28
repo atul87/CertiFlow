@@ -69,6 +69,11 @@ export function IssuanceCreateModal({
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          {templates.length === 0 && (
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[12px]">
+              Publish a certificate template before creating a batch issuance job.
+            </div>
+          )}
           <div>
             <label className="block text-[13px] font-semibold text-[var(--color-text)] mb-1.5">
               Batch Name
@@ -103,14 +108,17 @@ export function IssuanceCreateModal({
 
           <div>
             <label className="block text-[13px] font-semibold text-[var(--color-text)] mb-1.5">
-              Recipient Data Source
+              Recipient Data Source *
             </label>
             <select
               value={selectedImport}
               onChange={(e) => setSelectedImport(e.target.value)}
+              required
               className="w-full px-3.5 py-2.2 rounded-lg border border-[var(--color-border)] text-[13px] bg-[var(--color-background)] focus:outline-none focus:border-[var(--color-primary)] transition-colors"
             >
-              <option value="">Demo Seed Recipients (450 rows)</option>
+              <option value="" disabled>
+                {imports.length === 0 ? "No validated imports available — upload a CSV first" : "Select validated recipient dataset"}
+              </option>
               {imports.map((imp) => (
                 <option key={imp.id} value={imp.id}>
                   {imp.original_filename} ({imp.valid_rows} valid recipients)
@@ -152,7 +160,7 @@ export function IssuanceCreateModal({
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" loading={loading} disabled={!selectedTemplate}>
+            <Button type="submit" loading={loading} disabled={!selectedTemplate || !selectedImport}>
               <Zap className="w-4 h-4 mr-1.5" />
               Launch Batch
             </Button>

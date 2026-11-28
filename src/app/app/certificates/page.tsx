@@ -15,6 +15,7 @@ import {
   useRevokeCertificate,
   useRestoreCertificate,
 } from "@/lib/query";
+import { tokenStorage } from "@/lib/api-client";
 import type { Certificate, CertificateStatus } from "@/types";
 
 const DEMO_CERTS: Certificate[] = Array.from({ length: 12 }, (_, i) => ({
@@ -61,10 +62,17 @@ export default function CertificatesPage() {
   const [activeCert, setActiveCert] = useState<Certificate | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<Certificate | null>(null);
 
-  const [demoLoaded, setDemoLoaded] = useState(true);
+  const [demoMode, setDemoMode] = useState(false);
   const [customCerts, setCustomCerts] = useState<Certificate[]>([]);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
+    const isDemo = tokenStorage.isDemoMode();
+    setDemoMode(isDemo);
+    if (!isDemo) {
+      setCustomCerts([]);
+      return;
+    }
     try {
       const stored = localStorage.getItem("certiflow_generated_vault");
       if (stored) {
@@ -73,13 +81,17 @@ export default function CertificatesPage() {
           setCustomCerts(parsed);
         }
       }
-    } catch {}
+    } catch {
+      // ignore corrupted demo storage
+    }
   }, []);
 
   // TanStack Query for certificates list
   const {
     data: certsData,
     isLoading,
+    isError,
+    error,
     isRefetching,
     refetch,
   } = useCertificates({
@@ -90,11 +102,14 @@ export default function CertificatesPage() {
   const revokeMutation = useRevokeCertificate();
   const restoreMutation = useRestoreCertificate();
 
+  const apiItems: Certificate[] =
+    (certsData as any)?.items || (Array.isArray(certsData) ? certsData : []);
   const baseCerts: Certificate[] =
-    (certsData as any)?.items ||
-    (Array.isArray(certsData) && certsData.length > 0 ? certsData : (demoLoaded ? DEMO_CERTS : []));
+    apiItems.length > 0 ? apiItems : demoMode ? DEMO_CERTS : [];
 
-  const certificates: Certificate[] = [...customCerts, ...baseCerts];
+  const certificates: Certificate[] = demoMode
+    ? [...customCerts, ...baseCerts]
+    : baseCerts;
 
   const filteredCerts = certificates.filter((c) => {
     if (filter !== "all" && c.status !== filter) return false;
@@ -124,19 +139,21 @@ export default function CertificatesPage() {
   };
 
   const handleRevokeConfirm = async (id: string, reason: string) => {
+    setActionError(null);
     try {
       await revokeMutation.mutateAsync({ id, reason });
       setRevokeTarget(null);
-    } catch {
-      setRevokeTarget(null);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to revoke certificate.");
     }
   };
 
   const handleRestore = async (cert: Certificate) => {
+    setActionError(null);
     try {
       await restoreMutation.mutateAsync(cert.id);
-    } catch {
-      // Optimistic
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to restore certificate.");
     }
   };
 
@@ -229,6 +246,19 @@ export default function CertificatesPage() {
         totalCount={filteredCerts.length}
       />
 
+      {(actionError || (!demoMode && isError)) && (
+        <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-[13px] text-red-700 flex items-center justify-between">
+          <span>
+            {actionError || (error instanceof Error ? error.message : "Failed to load certificates from the server.")}
+          </span>
+          {actionError && (
+            <button onClick={() => setActionError(null)} className="text-[12px] font-semibold hover:underline">
+              Dismiss
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Certificate Table Container */}
       <div className="bg-white rounded-2xl border border-[var(--color-border)] shadow-xs overflow-hidden">
         {isLoading ? (
@@ -261,19 +291,11 @@ export default function CertificatesPage() {
               <div className="w-14 h-14 rounded-2xl bg-indigo-50 text-[var(--color-primary)] flex items-center justify-center mx-auto mb-4 border border-indigo-100 shadow-xs">
                 <Award className="w-7 h-7" />
               </div>
-              <h3 className="text-[18px] font-bold text-[var(--color-text)]">Welcome to your Certificate Vault</h3>
+              <h3 className="text-[18px] font-bold text-[var(--color-text)]">No certificates issued yet</h3>
               <p className="text-[13px] text-[var(--color-text-secondary)] mt-2 mb-6 leading-relaxed">
-                You haven&apos;t generated any certificates yet. Load sample demo records to test the table, or jump straight into the issuance wizard.
+                Start an issuance batch or issue an individual credential to see verifiable certificates appear here.
               </p>
               <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setDemoLoaded(true)}
-                  className="w-full sm:w-auto"
-                >
-                  Load 12 Sample Records
-                </Button>
                 <Link href="/app/issuance?create=1" className="w-full sm:w-auto">
                   <Button size="sm" className="w-full">
                     <Plus className="w-3.5 h-3.5 mr-1.5" />

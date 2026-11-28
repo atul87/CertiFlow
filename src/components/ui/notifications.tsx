@@ -9,6 +9,7 @@ import {
   X,
   ChevronRight,
 } from "lucide-react";
+import { api, tokenStorage } from "@/lib/api-client";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 export type NotificationType = "success" | "info" | "warning" | "error";
@@ -23,13 +24,8 @@ export interface AppNotification {
   created_at: string;
 }
 
-// ─── Demo notifications ───────────────────────────────────────────────────────
 const DEMO_NOTIFICATIONS: AppNotification[] = [
-  { id: "n1", type: "success", title: "Issuance job completed", body: "Job 'Q3 Workshop Batch' issued 1,240 certificates successfully.", href: "/app/issuance", read: false, created_at: "2026-09-29T17:50:00.000Z" },
-  { id: "n2", type: "warning", title: "Approaching certificate limit", body: "You've used 94% of your monthly certificate quota. Upgrade to continue.", href: "/app/billing", read: false, created_at: "2026-09-29T17:15:00.000Z" },
-  { id: "n3", type: "info", title: "New team member joined", body: "Priya Sharma accepted your invitation and joined as Admin.", href: "/app/team", read: false, created_at: "2026-09-29T15:55:00.000Z" },
-  { id: "n4", type: "error", title: "Webhook delivery failed", body: "Slack Notifications webhook failed 3 consecutive deliveries.", href: "/app/developer", read: true, created_at: "2026-09-29T12:55:00.000Z" },
-  { id: "n5", type: "success", title: "Report ready to download", body: "Your 'Q3 Certificate Report' is ready.", href: "/app/reports", read: true, created_at: "2026-09-28T17:55:00.000Z" },
+  { id: "n1", type: "success", title: "Demo notification", body: "Demo workspace active.", href: "/app/issuance", read: false, created_at: "2026-09-29T17:50:00.000Z" },
 ];
 
 // ─── Icon per type ────────────────────────────────────────────────────────────
@@ -99,7 +95,30 @@ function NotificationItem({
 // ─────────────────────────────────────────────────────────────────────────────
 export function NotificationBell({ _isSidebarOpen = false }: { _isSidebarOpen?: boolean }) {
   const [open, setOpen] = useState(false);
-  const [notifications, setNotifications] = useState<AppNotification[]>(DEMO_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+
+  useEffect(() => {
+    if (tokenStorage.isDemoMode()) {
+      setNotifications(DEMO_NOTIFICATIONS);
+      return;
+    }
+    if (!tokenStorage.isAuthenticated()) return;
+    api.system
+      .getActivity({ limit: 8 })
+      .then((res) => {
+        const items = res?.items || [];
+        const mapped: AppNotification[] = items.map((ev: any, idx: number) => ({
+          id: ev.id || String(idx),
+          type: String(ev.action || "").includes("fail") ? "error" : "info",
+          title: String(ev.action || "Activity").replace(/\./g, " "),
+          body: ev.resource_type ? `${ev.resource_type}${ev.resource_id ? ` · ${String(ev.resource_id).slice(0, 8)}` : ""}` : "Workspace event",
+          read: true,
+          created_at: ev.created_at || new Date().toISOString(),
+        }));
+        setNotifications(mapped);
+      })
+      .catch(() => setNotifications([]));
+  }, []);
 
   const unread = notifications.filter(n => !n.read).length;
 

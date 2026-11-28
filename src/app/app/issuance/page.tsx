@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Plus, Zap, RefreshCw, Layers } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Plus, RefreshCw, Layers } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   IssuanceJobCard,
@@ -18,7 +18,7 @@ import {
   useRetryIssuanceJob,
   useTemplates,
 } from "@/lib/query";
-import { api } from "@/lib/api";
+import { api, tokenStorage } from "@/lib/api-client";
 import type { IssuanceJob, Template, ImportRecord } from "@/types";
 
 export default function IssuancePage() {
@@ -26,6 +26,15 @@ export default function IssuancePage() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [imports, setImports] = useState<ImportRecord[]>([]);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (tokenStorage.isDemoMode()) return;
+    api.imports
+      .list({ limit: 50 })
+      .then((res) => setImports(res?.items || (Array.isArray(res) ? res : [])))
+      .catch(() => setImports([]));
+  }, []);
 
   // TanStack Query for live issuance jobs with polling
   const {
@@ -105,8 +114,11 @@ export default function IssuancePage() {
     },
   ];
 
+  const demoMode = tokenStorage.isDemoMode();
+  const apiJobs: IssuanceJob[] =
+    (jobsData as any)?.items || (Array.isArray(jobsData) ? jobsData : []);
   const jobs: IssuanceJob[] =
-    (jobsData as any)?.items || (Array.isArray(jobsData) && jobsData.length > 0 ? jobsData : fallbackJobs);
+    apiJobs.length > 0 ? apiJobs : demoMode ? fallbackJobs : [];
 
   const filteredJobs = jobs.filter((j) => {
     if (tab === "all") return true;
@@ -114,24 +126,28 @@ export default function IssuancePage() {
     return j.status === tab;
   });
 
+  const apiTemplates: Template[] =
+    (templatesData as any)?.items || (Array.isArray(templatesData) ? templatesData : []);
   const templates: Template[] =
-    (templatesData as any)?.items ||
-    (Array.isArray(templatesData) && templatesData.length > 0
-      ? templatesData
-      : [
+    apiTemplates.length > 0
+      ? apiTemplates
+      : demoMode
+      ? [
           { id: "tmpl-001", name: "Academic Honors Certificate", status: "published" } as Template,
           { id: "tmpl-002", name: "Winner Plaque Gold", status: "published" } as Template,
           { id: "tmpl-003", name: "AWS Certified Partner", status: "published" } as Template,
-        ]);
+        ]
+      : [];
 
   const handleAction = async (action: string, id: string) => {
+    setActionError(null);
     try {
       if (action === "pause") await pauseJobMutation.mutateAsync(id);
       else if (action === "resume") await resumeJobMutation.mutateAsync(id);
       else if (action === "cancel") await cancelJobMutation.mutateAsync(id);
       else if (action === "retry") await retryJobMutation.mutateAsync(id);
-    } catch {
-      // Optimistic state reflection
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : `Failed to ${action} issuance job.`);
     }
   };
 
@@ -142,11 +158,12 @@ export default function IssuancePage() {
     send_email: boolean;
     priority: "normal" | "high";
   }) => {
+    setActionError(null);
     try {
       await createJobMutation.mutateAsync(payload);
       setIsModalOpen(false);
-    } catch {
-      setIsModalOpen(false);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to start batch issuance job.");
     }
   };
 
@@ -189,6 +206,12 @@ export default function IssuancePage() {
       </div>
 
       {/* Operational Filter Tabs */}
+      {actionError && (
+        <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-[13px] text-red-700 flex items-center justify-between">
+          <span>{actionError}</span>
+          <button onClick={() => setActionError(null)} className="text-[12px] font-semibold hover:underline">Dismiss</button>
+        </div>
+      )}
       <IssuanceFilters currentTab={tab} onTabChange={setTab} counts={counts} />
 
       {/* Job Cards Stream */}

@@ -2,18 +2,26 @@ import { apiRequest } from "./client";
 import { Organization, OrganizationMember } from "@/types";
 
 export const organizationsApi = {
-  list: () => apiRequest<Organization>("/api/v1/organizations/me"),
+  list: async (): Promise<Organization[]> => {
+    const me = await apiRequest<Organization>("/api/v1/organizations/me");
+    return me ? [me] : [];
+  },
 
-  get: (id: string) => apiRequest<Organization>(`/api/v1/organizations/${id}`),
+  get: () => apiRequest<Organization>("/api/v1/organizations/me"),
 
   getMe: () => apiRequest<Organization>("/api/v1/organizations/me"),
 
-  update: (id: string, payload: Partial<Organization>) =>
-    apiRequest<Organization>(`/api/v1/organizations/${id}`, {
+  update: (payload: Partial<Organization>) =>
+    apiRequest<Organization>("/api/v1/organizations/me", {
       method: "PATCH",
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ name: payload.name }),
     }),
 
-  listMembers: (id: string) =>
-    apiRequest<OrganizationMember[]>(`/api/v1/organizations/${id}/members`),
+  listMembers: () => apiRequest<OrganizationMember[]>("/api/v1/organizations/me/members"),
+
+  switchOrganization: (organizationId: string) =>
+    apiRequest<{ organization_id: string }>("/api/v1/organization/switch", {
+      method: "POST",
+      body: JSON.stringify({ organization_id: organizationId }),
+    }),
 };

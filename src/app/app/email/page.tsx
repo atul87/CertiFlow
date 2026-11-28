@@ -23,8 +23,8 @@ import {
   Filter,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { api } from "@/lib/api-client";
-import type { EmailDelivery, EmailTemplate, EmailStatus } from "@/types";
+import { api, tokenStorage } from "@/lib/api-client";
+import type { EmailDelivery, EmailTemplate, EmailStatus, SuppressionEntry } from "@/types";
 
 // ─── Skeleton ─────────────────────────────────────────────────────────────────
 function Skeleton({ className = "" }: { className?: string }) {
@@ -157,12 +157,12 @@ function TemplateCard({ tmpl, onDelete }: { tmpl: EmailTemplate; onDelete: (id: 
       <h3 className="text-[14px] font-bold text-[var(--color-text)] mb-1">{tmpl.name}</h3>
       <p className="text-[12px] font-mono text-[var(--color-text-secondary)] bg-gray-50 px-2 py-1 rounded-lg truncate mb-3">{tmpl.subject}</p>
       <div className="flex flex-wrap gap-1 mb-3">
-        {tmpl.variables.map(v => (
+        {(tmpl.variables || []).map(v => (
           <span key={v} className="text-[11px] bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full font-mono">{`{{${v}}}`}</span>
         ))}
       </div>
       <div className="pt-3 border-t border-[var(--color-border)] text-[11px] text-[var(--color-text-tertiary)] flex justify-between">
-        <span>{tmpl.variables.length} variables</span>
+        <span>{(tmpl.variables || []).length} variables</span>
         <span suppressHydrationWarning>Updated {relTime(tmpl.updated_at)}</span>
       </div>
     </div>
@@ -170,10 +170,10 @@ function TemplateCard({ tmpl, onDelete }: { tmpl: EmailTemplate; onDelete: (id: 
 }
 
 // ─── Suppression list ─────────────────────────────────────────────────────────
-const DEMO_SUPPRESSIONS = [
-  { email: "bounced@example.com", reason: "hard_bounce", added_at: "2026-09-24T10:00:00.000Z" },
-  { email: "unsubscribed@corp.io", reason: "unsubscribe", added_at: "2026-09-17T10:00:00.000Z" },
-  { email: "complaint@mail.net", reason: "spam_complaint", added_at: "2026-09-09T10:00:00.000Z" },
+const DEMO_SUPPRESSIONS: Array<SuppressionEntry & { added_at?: string }> = [
+  { id: "sup-1", email: "bounced@example.com", reason: "bounce", created_at: "2026-09-24T10:00:00.000Z", added_at: "2026-09-24T10:00:00.000Z" },
+  { id: "sup-2", email: "unsubscribed@corp.io", reason: "unsubscribe", created_at: "2026-09-17T10:00:00.000Z", added_at: "2026-09-17T10:00:00.000Z" },
+  { id: "sup-3", email: "complaint@mail.net", reason: "complaint", created_at: "2026-09-09T10:00:00.000Z", added_at: "2026-09-09T10:00:00.000Z" },
 ];
 
 type EmailTab = "deliveries" | "templates" | "suppressions";
@@ -184,9 +184,11 @@ type EmailTab = "deliveries" | "templates" | "suppressions";
 export default function EmailPage() {
   const [tab, setTab] = useState<EmailTab>("deliveries");
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [deliveries, setDeliveries] = useState<EmailDelivery[]>([]);
   const [templates, setTemplates] = useState<EmailTemplate[]>([]);
-  const [suppressions, setSuppressions] = useState(DEMO_SUPPRESSIONS);
+  const [suppressions, setSuppressions] = useState<Array<SuppressionEntry & { added_at?: string }>>([]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<EmailStatus | "all">("all");
   const [showCreateTmpl, setShowCreateTmpl] = useState(false);
@@ -195,16 +197,48 @@ export default function EmailPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    try {
-      const [dRes, tRes] = await Promise.allSettled([
-        api.email.listDeliveries({ limit: 50 }),
-        api.email.listTemplates(),
-      ]);
-      setDeliveries(dRes.status === "fulfilled" ? (dRes.value?.items || dRes.value || []) : DEMO_DELIVERIES);
-      setTemplates(tRes.status === "fulfilled" ? ((tRes.value as any)?.items || (Array.isArray(tRes.value) ? tRes.value : [])) : DEMO_TEMPLATES);
-    } catch {
+    setErrorMsg(null);
+    if (tokenStorage.isDemoMode()) {
       setDeliveries(DEMO_DELIVERIES);
       setTemplates(DEMO_TEMPLATES);
+      setSuppressions(DEMO_SUPPRESSIONS);
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const [dRes, tRes, sRes] = await Promise.allSettled([
+        api.email.listDeliveries({ limit: 50 }),
+        api.email.listTemplates(),
+        api.email.listSuppressions(),
+      ]);
+      const errors: string[] = [];
+      if (dRes.status === "fulfilled") {
+        setDeliveries(dRes.value?.items || (Array.isArray(dRes.value) ? dRes.value : []));
+      } else {
+        setDeliveries([]);
+        errors.push("deliveries");
+      }
+      if (tRes.status === "fulfilled") {
+        setTemplates((tRes.value as any)?.items || (Array.isArray(tRes.value) ? tRes.value : []));
+      } else {
+        setTemplates([]);
+        errors.push("email templates");
+      }
+      if (sRes.status === "fulfilled") {
+        setSuppressions(Array.isArray(sRes.value) ? sRes.value : []);
+      } else {
+        setSuppressions([]);
+        errors.push("suppressions");
+      }
+      if (errors.length > 0) {
+        setErrorMsg(`Failed to load ${errors.join(", ")} from the server.`);
+      }
+    } catch (err) {
+      setDeliveries([]);
+      setTemplates([]);
+      setSuppressions([]);
+      setErrorMsg(err instanceof Error ? err.message : "Failed to load email center data.");
     } finally {
       setLoading(false);
     }
@@ -244,30 +278,62 @@ export default function EmailPage() {
   const handleCreateTemplate = async (e: React.FormEvent) => {
     e.preventDefault();
     setCreating(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
     try {
-      const res = await api.email.createTemplate({
-        name: newTmpl.name,
-        subject: newTmpl.subject,
-        html_body: `<p>Hi {{recipient_name}},</p>`,
-        variables: ["recipient_name"],
-      });
-      setTemplates(p => [res, ...p]);
-    } catch {
-      setTemplates(p => [{
-        id: `etmpl-${Date.now()}`,
-        name: newTmpl.name,
-        subject: newTmpl.subject,
-        html_body: "<p>Hi {{recipient_name}},</p>",
-        text_body: "",
-        variables: ["recipient_name"],
-        is_default: false,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      }, ...p]);
-    } finally {
-      setCreating(false);
+      if (tokenStorage.isDemoMode()) {
+        setTemplates(p => [{
+          id: `etmpl-${Date.now()}`,
+          name: newTmpl.name,
+          subject: newTmpl.subject,
+          html_body: "<p>Hi {{recipient_name}},</p>",
+          text_body: "",
+          variables: ["recipient_name"],
+          is_default: false,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        }, ...p]);
+      } else {
+        const res = await api.email.createTemplate({
+          name: newTmpl.name,
+          subject: newTmpl.subject,
+          html_body: `<p>Hi {{recipient_name}},</p>`,
+        });
+        setTemplates(p => [res, ...p]);
+      }
+      setStatusMsg(`Email template "${newTmpl.name}" created.`);
       setShowCreateTmpl(false);
       setNewTmpl({ name: "", subject: "" });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to create email template.");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleDeleteTemplate = async (id: string) => {
+    setErrorMsg(null);
+    try {
+      if (!tokenStorage.isDemoMode()) {
+        await api.email.deleteTemplate(id);
+      }
+      setTemplates(p => p.filter(t => t.id !== id));
+      setStatusMsg("Email template removed.");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to delete email template.");
+    }
+  };
+
+  const handleRetryDelivery = async (id: string) => {
+    setErrorMsg(null);
+    try {
+      if (!tokenStorage.isDemoMode()) {
+        await api.email.retryDelivery(id);
+      }
+      setStatusMsg("Delivery retry queued.");
+      await load();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to retry email delivery.");
     }
   };
 
@@ -296,6 +362,19 @@ export default function EmailPage() {
           )}
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-[13px] text-red-700">
+          <span className="flex items-center gap-2"><AlertCircle className="w-4 h-4 shrink-0" />{errorMsg}</span>
+          <button type="button" onClick={() => setErrorMsg(null)} className="text-red-500 hover:text-red-700 font-semibold text-[12px]">Dismiss</button>
+        </div>
+      )}
+      {statusMsg && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-[13px] text-emerald-700">
+          <span className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 shrink-0" />{statusMsg}</span>
+          <button type="button" onClick={() => setStatusMsg(null)} className="text-emerald-600 hover:text-emerald-800 font-semibold text-[12px]">Dismiss</button>
+        </div>
+      )}
 
       {/* KPI row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -374,7 +453,11 @@ export default function EmailPage() {
                     </div>
                     <div className="col-span-1 flex justify-end">
                       {(d.status === "failed" || d.status === "bounced") && (
-                        <button className="p-1.5 rounded-lg text-gray-300 hover:text-blue-600 hover:bg-blue-50 transition-colors" title="Retry">
+                        <button
+                          onClick={() => handleRetryDelivery(d.id)}
+                          className="p-1.5 rounded-lg text-gray-300 hover:text-blue-600 hover:bg-blue-50 transition-colors"
+                          title="Retry"
+                        >
                           <RotateCcw className="w-3.5 h-3.5" />
                         </button>
                       )}
@@ -402,7 +485,7 @@ export default function EmailPage() {
                 <p className="text-[13px] font-bold text-[var(--color-text-secondary)] group-hover:text-blue-600">New Template</p>
               </button>
               {templates.map(t => (
-                <TemplateCard key={t.id} tmpl={t} onDelete={id => setTemplates(p => p.filter(t => t.id !== id))} />
+                <TemplateCard key={t.id} tmpl={t} onDelete={handleDeleteTemplate} />
               ))}
             </>
           )}
@@ -434,13 +517,23 @@ export default function EmailPage() {
                     <span className="text-[12px] text-[var(--color-text-secondary)]">{s.reason.replace(/_/g, " ")}</span>
                   </div>
                   <div className="col-span-2 text-right">
-                    <span className="text-[11px] text-[var(--color-text-tertiary)]" suppressHydrationWarning>{relTime(s.added_at)}</span>
+                    <span className="text-[11px] text-[var(--color-text-tertiary)]" suppressHydrationWarning>
+                      {(s.created_at || s.added_at) ? relTime(s.created_at || s.added_at || "") : "—"}
+                    </span>
                   </div>
                   <div className="col-span-1 flex justify-end">
                     <button
                       onClick={async () => {
-                        try { await api.email.removeSupression(s.email); } catch { /* demo */ }
-                        setSuppressions(p => p.filter((_, j) => j !== i));
+                        setErrorMsg(null);
+                        try {
+                          if (!tokenStorage.isDemoMode()) {
+                            await api.email.removeSuppression(s.email);
+                          }
+                          setSuppressions(p => p.filter((_, j) => j !== i));
+                          setStatusMsg(`Removed ${s.email} from suppression list.`);
+                        } catch (err) {
+                          setErrorMsg(err instanceof Error ? err.message : "Failed to remove suppression.");
+                        }
                       }}
                       className="p-1.5 rounded-lg text-gray-300 hover:text-red-500 hover:bg-red-50 transition-colors" title="Remove from suppression list">
                       <Trash2 className="w-3.5 h-3.5" />

@@ -52,8 +52,13 @@ async def deliver_webhook_task(
     }
     payload_str = json.dumps(payload, separators=(',', ':'), default=str)
 
-    # Calculate HMAC-SHA256 signature
-    secret = endpoint.get("secret_hash", "")  # Or use secret key if stored
+    # Decrypt raw signing secret (fallback only for legacy records without encrypted_secret)
+    encrypted_secret = endpoint.get("encrypted_secret")
+    if encrypted_secret:
+        from app.core.crypto import decrypt_secret
+        secret = decrypt_secret(encrypted_secret, allow_legacy_dev_fallback=True)
+    else:
+        secret = endpoint.get("secret_hash", "")
     signature = WebhookSecurity.calculate_signature(secret, ts, payload_str)
 
     headers = {
@@ -65,6 +70,8 @@ async def deliver_webhook_task(
     }
 
     url = endpoint["url"]
+    if settings.APP_ENV != "test":
+        url = WebhookSecurity.validate_destination_url(url)
     t0 = time.monotonic()
     http_status = None
     error_msg = None

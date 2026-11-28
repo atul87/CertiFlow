@@ -299,7 +299,7 @@ async def publish_template_latest(
     ip = get_client_ip(request)
     ua = get_client_user_agent(request)
     org_id = context["org_id"]
-    latest = await TemplateVersionRepository.get_latest_version(template_id)
+    latest = await TemplateVersionRepository.get_latest_version(template_id, organization_id=org_id)
     if not latest:
         raise NotFoundError(message="No draft version found for template", code="VERSION_NOT_FOUND")
 

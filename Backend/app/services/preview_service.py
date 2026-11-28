@@ -34,7 +34,7 @@ class PreviewService:
         if bg_asset_id:
             asset = await AssetRepository.get_by_id(str(bg_asset_id))
             if asset and asset.get("storage_key"):
-                bg_bytes = StorageService.read_file(asset["storage_key"])
+                bg_bytes = await StorageService.read_bytes(asset["storage_key"])
                 if bg_bytes:
                     try:
                         raw_bg = Image.open(io.BytesIO(bg_bytes)).convert("RGBA")
@@ -112,7 +112,7 @@ class PreviewService:
                 if asset_id:
                     asset = await AssetRepository.get_by_id(str(asset_id))
                     if asset and asset.get("storage_key"):
-                        img_bytes = StorageService.read_file(asset["storage_key"])
+                        img_bytes = await StorageService.read_bytes(asset["storage_key"])
                         if img_bytes:
                             try:
                                 el_img = Image.open(io.BytesIO(img_bytes)).convert("RGBA")

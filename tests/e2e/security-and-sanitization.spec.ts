@@ -3,6 +3,15 @@ import * as fs from "fs";
 import * as path from "path";
 
 test.describe("Security: XSS, Input Sanitization & Secret Leak Prevention", () => {
+  test("production CSP does not allow arbitrary inline scripts", async ({ page }) => {
+    const response = await page.goto("/");
+    const csp = response?.headers()["content-security-policy"] || "";
+
+    expect(csp).toContain("script-src");
+    expect(csp).not.toContain("script-src 'self' 'unsafe-inline'");
+    expect(csp).toMatch(/'nonce-[^']+'/);
+  });
+
   test("escapes script tags and prevents DOM XSS injection on preview page", async ({ page }) => {
     // Listen for unexpected alert dialogs that would indicate script execution
     let alertTriggered = false;
@@ -35,13 +44,14 @@ test.describe("Security: XSS, Input Sanitization & Secret Leak Prevention", () =
     expect(alertTriggered).toBe(false);
   });
 
-  test("handles arbitrary non-existent or tampered certificate IDs gracefully", async ({ page }) => {
+  test("handles arbitrary non-existent or tampered certificate IDs fail-closed", async ({ page }) => {
     await page.goto("/verify/TAMPERED-FAKE-ID-99999");
-    await page.waitForLoadState("domcontentloaded");
+    await page.waitForLoadState("networkidle");
 
-    // Page must load safely without 500 error or crash
-    await expect(page.getByText("Public Ledger Active")).toBeVisible();
-    await expect(page.getByText("TAMPERED-FAKE-ID-99999")).toBeVisible();
+    // Must fail closed — never show verified or active ledger for unknown IDs
+    await expect(page.getByText(/Credential Not Found|Certificate Not Found|Verification Failed|Unable to Verify/i).first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Verified Authentic|Public Ledger Active/i)).toHaveCount(0);
+    await expect(page.getByText("TAMPERED-FAKE-ID-99999").first()).toBeVisible();
   });
 
   test("scans production source code for accidental client-side secret/private key leaks", () => {

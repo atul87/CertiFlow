@@ -21,7 +21,8 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { api } from "@/lib/api-client";
+import { api, tokenStorage } from "@/lib/api-client";
+import { useAuth } from "@/features/auth/auth-guard";
 import type { Member, Invitation, MemberRole } from "@/types";
 
 function Skeleton({ className = "" }: { className?: string }) {
@@ -168,21 +169,31 @@ function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited: (
   const [emails, setEmails] = useState("");
   const [role, setRole] = useState<MemberRole>("member");
   const [loading, setLoading] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
+    setModalError(null);
     const emailList = emails.split(/[\n,]/).map(e => e.trim()).filter(Boolean);
+    let hadError = false;
     for (const email of emailList) {
       try {
-        const res = await api.team.invite({ email, role });
-        onInvited(res);
-      } catch {
-        onInvited({ id: `inv-${Date.now()}`, email, role, status: "pending", invited_at: new Date().toISOString(), expires_at: new Date(Date.now() + 86400 * 7 * 1000).toISOString() });
+        if (tokenStorage.isDemoMode()) {
+          onInvited({ id: `inv-${Date.now()}`, email, role, status: "pending", invited_at: new Date().toISOString(), expires_at: new Date(Date.now() + 86400 * 7 * 1000).toISOString() });
+        } else {
+          const res = await api.team.invite({ email, role });
+          onInvited(res);
+        }
+      } catch (err) {
+        hadError = true;
+        setModalError(err instanceof Error ? err.message : `Failed to invite ${email}.`);
       }
     }
     setLoading(false);
-    onClose();
+    if (!hadError) {
+      onClose();
+    }
   };
 
   return (
@@ -196,6 +207,11 @@ function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited: (
           <button onClick={onClose} className="text-gray-400 hover:text-gray-700 p-1.5 rounded-lg hover:bg-gray-100 text-[20px] leading-none">×</button>
         </div>
         <form onSubmit={handleSubmit} className="px-6 py-5 space-y-4">
+          {modalError && (
+            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-[12px] text-red-700">
+              {modalError}
+            </div>
+          )}
           <div>
             <label className="block text-[12px] font-bold text-[var(--color-text)] mb-1.5">Email Addresses <span className="text-red-500">*</span></label>
             <textarea required rows={3} value={emails} onChange={e => setEmails(e.target.value)}
@@ -236,27 +252,53 @@ function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited: (
 type TeamTab = "members" | "invitations" | "roles";
 
 export default function TeamPage() {
+  const { user } = useAuth();
   const [tab, setTab] = useState<TeamTab>("members");
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [search, setSearch] = useState("");
   const [showInvite, setShowInvite] = useState(false);
 
-  const CURRENT_USER_ID = "u1"; // demo
+  const CURRENT_USER_ID = tokenStorage.isDemoMode() ? "u1" : (user?.id || "");
 
   const load = useCallback(async () => {
     setLoading(true);
+    setErrorMsg(null);
+    if (tokenStorage.isDemoMode()) {
+      setMembers(DEMO_MEMBERS);
+      setInvitations(DEMO_INVITATIONS);
+      setLoading(false);
+      return;
+    }
+
     try {
       const [mRes, iRes] = await Promise.allSettled([
         api.team.listMembers(),
         api.team.listInvitations(),
       ]);
-      setMembers(mRes.status === "fulfilled" ? ((mRes.value as any)?.items || (Array.isArray(mRes.value) ? mRes.value : [])) : DEMO_MEMBERS);
-      setInvitations(iRes.status === "fulfilled" ? ((iRes.value as any)?.items || (Array.isArray(iRes.value) ? iRes.value : [])) : DEMO_INVITATIONS);
-    } catch {
-      setMembers(DEMO_MEMBERS);
-      setInvitations(DEMO_INVITATIONS);
+      const errParts: string[] = [];
+      if (mRes.status === "fulfilled") {
+        setMembers((mRes.value as any)?.items || (Array.isArray(mRes.value) ? mRes.value : []));
+      } else {
+        setMembers([]);
+        errParts.push("team members");
+      }
+      if (iRes.status === "fulfilled") {
+        setInvitations((iRes.value as any)?.items || (Array.isArray(iRes.value) ? iRes.value : []));
+      } else {
+        setInvitations([]);
+        errParts.push("invitations");
+      }
+      if (errParts.length > 0) {
+        setErrorMsg(`Failed to load ${errParts.join(" and ")} from the server.`);
+      }
+    } catch (err) {
+      setMembers([]);
+      setInvitations([]);
+      setErrorMsg(err instanceof Error ? err.message : "Failed to load team data.");
     } finally {
       setLoading(false);
     }
@@ -265,23 +307,54 @@ export default function TeamPage() {
   useEffect(() => { load(); }, [load]);
 
   const handleRoleChange = async (id: string, role: MemberRole) => {
-    try { await api.team.updateMemberRole(id, role); } catch { /* demo */ }
-    setMembers(prev => prev.map(m => m.id === id ? { ...m, role } : m));
+    setErrorMsg(null);
+    try {
+      if (!tokenStorage.isDemoMode()) {
+        await api.team.updateMemberRole(id, role);
+      }
+      setMembers(prev => prev.map(m => m.id === id ? { ...m, role } : m));
+      setStatusMsg("Member role updated.");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to update member role.");
+    }
   };
 
   const handleRemove = async (id: string) => {
-    if (!confirm("Remove this member from your organization?")) return;
-    try { await api.team.removeMember(id); } catch { /* demo */ }
-    setMembers(prev => prev.filter(m => m.id !== id));
+    setErrorMsg(null);
+    try {
+      if (!tokenStorage.isDemoMode()) {
+        await api.team.removeMember(id);
+      }
+      setMembers(prev => prev.filter(m => m.id !== id));
+      setStatusMsg("Member removed from organization.");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to remove team member.");
+    }
   };
 
   const handleCancelInvite = async (id: string) => {
-    try { await api.team.cancelInvite(id); } catch { /* demo */ }
-    setInvitations(prev => prev.filter(i => i.id !== id));
+    setErrorMsg(null);
+    try {
+      if (!tokenStorage.isDemoMode()) {
+        await api.team.cancelInvite(id);
+      }
+      setInvitations(prev => prev.filter(i => i.id !== id));
+      setStatusMsg("Invitation cancelled.");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to cancel invitation.");
+    }
   };
 
   const handleResendInvite = async (id: string) => {
-    try { await api.team.resendInvite(id); } catch { /* demo */ }
+    setErrorMsg(null);
+    try {
+      if (!tokenStorage.isDemoMode()) {
+        await api.team.resendInvite(id);
+      }
+      setStatusMsg("Invitation re-sent.");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to resend invitation.");
+    }
   };
 
   const filteredMembers = members.filter(m =>
@@ -319,6 +392,19 @@ export default function TeamPage() {
           </Button>
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-[13px] text-red-700 flex items-center justify-between">
+          <span>{errorMsg}</span>
+          <button onClick={() => setErrorMsg(null)} className="text-[12px] font-semibold hover:underline">Dismiss</button>
+        </div>
+      )}
+      {statusMsg && (
+        <div className="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-[13px] text-emerald-700 flex items-center justify-between">
+          <span>{statusMsg}</span>
+          <button onClick={() => setStatusMsg(null)} className="text-[12px] font-semibold hover:underline">Dismiss</button>
+        </div>
+      )}
 
       {/* Stats row */}
       <div className="grid grid-cols-3 gap-4">

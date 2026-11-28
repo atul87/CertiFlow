@@ -1,5 +1,5 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.core.logging import setup_logging
@@ -25,13 +25,17 @@ async def lifespan(app: FastAPI):
 
 
 def create_app() -> FastAPI:
+    env = (settings.ENVIRONMENT or settings.APP_ENV or "development").lower().strip()
+    is_prod = env in ("production", "prod", "staging")
+    expose_docs = getattr(settings, "ENABLE_API_DOCS", False) or not is_prod
+
     app = FastAPI(
         title=settings.APP_NAME,
         version=settings.VERSION,
         description="High-performance Certificate Automation SaaS API",
-        docs_url="/docs",
-        redoc_url="/redoc",
-        openapi_url="/openapi.json",
+        docs_url="/docs" if expose_docs else None,
+        redoc_url="/redoc" if expose_docs else None,
+        openapi_url="/openapi.json" if expose_docs else None,
         lifespan=lifespan
     )
 
@@ -80,9 +84,9 @@ def create_app() -> FastAPI:
         return await readiness_check()
 
     @app.get("/metrics", tags=["Observability"], summary="Root Prometheus metrics")
-    async def root_metrics():
+    async def root_metrics(request: Request):
         from app.api.v1.health import get_metrics
-        return await get_metrics()
+        return await get_metrics(request)
 
     # 5. Mount API v1 router
     app.include_router(api_v1_router, prefix=settings.API_V1_PREFIX)

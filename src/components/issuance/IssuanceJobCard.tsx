@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import {
   Zap,
   Play,
@@ -12,7 +13,7 @@ import {
   Loader2,
   ChevronDown,
 } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, tokenStorage, orgStorage } from "@/lib/api-client";
 import type { IssuanceJob } from "@/types";
 import { IssuanceStatusBadge, ISSUANCE_STATUS_CONFIG } from "./IssuanceStatusBadge";
 
@@ -29,6 +30,39 @@ export function IssuanceJobCard({
   onExpand,
   expanded,
 }: IssuanceJobCardProps) {
+  const [downloadingZip, setDownloadingZip] = useState(false);
+
+  const handleDownloadZip = async () => {
+    if (tokenStorage.isDemoMode()) return;
+    setDownloadingZip(true);
+    try {
+      let zipRes = await api.issuanceJobs.getZipStatus(job.id).catch(() => null) as any;
+      if (!zipRes || zipRes.status !== "ready") {
+        zipRes = await api.issuanceJobs.requestZip(job.id);
+      }
+      const headers: Record<string, string> = {};
+      const orgId = orgStorage.getOrgId();
+      if (orgId) headers["X-Organization-Id"] = orgId;
+      const resp = await fetch(api.issuanceJobs.getDownloadUrl(job.id), {
+        credentials: "include",
+        headers,
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `issuance-${job.id.slice(0, 8)}-certificates.zip`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      onAction("zip-error", job.id);
+    } finally {
+      setDownloadingZip(false);
+    }
+  };
   const relTime = (iso: string) => {
     const d = (Date.now() - new Date(iso).getTime()) / 1000;
     if (d < 3600) return `${Math.round(d / 60)}m ago`;
@@ -128,16 +162,16 @@ export function IssuanceJobCard({
               </button>
             )}
             {job.status === "completed" && (
-              <a
-                href={api.issuanceJobs.getZipUrl(job.id)}
-                target="_blank"
-                rel="noopener"
+              <button
+                type="button"
+                onClick={handleDownloadZip}
+                disabled={downloadingZip}
                 title="Download certificates ZIP"
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold text-indigo-700 hover:bg-indigo-50 border border-indigo-200 transition-colors"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold text-indigo-700 hover:bg-indigo-50 border border-indigo-200 transition-colors disabled:opacity-60"
               >
-                <Download className="w-3.5 h-3.5" />
+                {downloadingZip ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
                 ZIP
-              </a>
+              </button>
             )}
             <button
               onClick={() => onExpand(job.id)}

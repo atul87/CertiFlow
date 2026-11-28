@@ -32,29 +32,18 @@ export default function TemplateDetailPage({
 
   const [template, setTemplate] = useState<Template | null>(null);
   const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"overview" | "versions" | "fields" | "preview">("overview");
 
   useEffect(() => {
+    setErrorMessage(null);
     api.templates
       .get(id)
       .then((t) => setTemplate(t))
-      .catch(() => {
-        // Fallback demo template
-        setTemplate({
-          id,
-          name: "Academic Honors Landscape (A4)",
-          description: "High-resolution gold foil border template designed for accredited degrees and certificates.",
-          status: "published",
-          width_mm: 297,
-          height_mm: 210,
-          orientation: "landscape",
-          current_version_id: "v-03",
-          version_number: 3,
-          variable_tags: ["{{recipient_name}}", "{{program_name}}", "{{issue_date}}", "{{certificate_id}}", "{{qr_code}}"],
-          created_at: "2026-08-30T10:00:00.000Z",
-          updated_at: "2026-09-27T10:00:00.000Z",
-          published_at: "2026-09-27T10:00:00.000Z",
-        });
+      .catch((err: any) => {
+        setTemplate(null);
+        setErrorMessage(err?.message || "Failed to load template details.");
       })
       .finally(() => setLoading(false));
   }, [id]);
@@ -63,8 +52,8 @@ export default function TemplateDetailPage({
     try {
       const dup = await api.templates.duplicate(id);
       router.push(`/app/templates/${dup.id}`);
-    } catch {
-      alert("Template duplicated in local workspace.");
+    } catch (err: any) {
+      setActionMessage(err?.message || "Failed to duplicate template.");
     }
   };
 
@@ -72,8 +61,9 @@ export default function TemplateDetailPage({
     try {
       const pub = await api.templates.publish(id);
       setTemplate(pub);
-    } catch {
-      if (template) setTemplate({ ...template, status: "published" });
+      setActionMessage("Template published successfully.");
+    } catch (err: any) {
+      setActionMessage(err?.message || "Failed to publish template.");
     }
   };
 
@@ -90,7 +80,7 @@ export default function TemplateDetailPage({
   if (!template) {
     return (
       <div className="p-12 text-center">
-        <p className="text-[14px] text-gray-500">Template not found</p>
+        <p className="text-[14px] text-gray-500">{errorMessage || "Template not found"}</p>
         <Link href="/app/templates" className="text-indigo-600 text-[13px] font-semibold hover:underline mt-2 inline-block">
           ← Back to Templates
         </Link>
@@ -112,6 +102,11 @@ export default function TemplateDetailPage({
       </div>
 
       {/* Header & Actions */}
+      {actionMessage && (
+        <div className="px-4 py-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 text-[13px]">
+          {actionMessage}
+        </div>
+      )}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 mb-1">

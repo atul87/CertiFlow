@@ -35,7 +35,7 @@ export function QuickActions() {
     {
       title: "Verify Public Credential",
       description: "Cryptographic SHA-256 and QR code proof audit",
-      href: "/verify/demo",
+      href: "/verify",
       icon: ShieldCheck,
       color: "text-amber-600",
       bg: "bg-amber-50",

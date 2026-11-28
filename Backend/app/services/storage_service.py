@@ -10,6 +10,38 @@ from app.core.exceptions import ValidationError
 
 
 class StorageService:
+    _provider = None
+
+    @classmethod
+    def get_provider(cls):
+        """Return the configured local or S3-compatible object-store provider."""
+        if cls._provider is None:
+            from app.services.storage import get_storage_provider
+            cls._provider = get_storage_provider()
+        return cls._provider
+
+    @classmethod
+    def reset_provider(cls) -> None:
+        """Clear the cached provider after configuration changes (primarily for tests)."""
+        cls._provider = None
+
+    @classmethod
+    async def save_bytes(
+        cls,
+        storage_key: str,
+        content: bytes,
+        content_type: str = "application/octet-stream",
+    ) -> str:
+        return await cls.get_provider().save_file(storage_key, content, content_type)
+
+    @classmethod
+    async def read_bytes(cls, storage_key: str) -> bytes:
+        return await cls.get_provider().read_file(storage_key)
+
+    @classmethod
+    async def delete_bytes(cls, storage_key: str) -> bool:
+        return await cls.get_provider().delete_file(storage_key)
+
     @classmethod
     def get_base_dir(cls) -> Path:
         base = Path(settings.STORAGE_DIR)
@@ -140,7 +172,14 @@ class StorageService:
 
     @classmethod
     def get_file_path(cls, storage_key: str) -> Path:
-        return cls.get_base_dir() / storage_key
+        clean_key = (storage_key or "").replace("\\", "/").lstrip("/")
+        if not clean_key or "\x00" in clean_key or ".." in Path(clean_key).parts:
+            raise ValidationError(message="Invalid storage key", code="INVALID_STORAGE_KEY")
+        base = cls.get_base_dir().resolve()
+        candidate = (base / clean_key).resolve()
+        if not candidate.is_relative_to(base):
+            raise ValidationError(message="Storage key escapes storage directory", code="INVALID_STORAGE_KEY")
+        return candidate
 
     @classmethod
     def read_file(cls, storage_key: str) -> Optional[bytes]:

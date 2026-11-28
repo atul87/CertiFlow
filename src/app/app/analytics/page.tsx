@@ -14,7 +14,7 @@ import {
   ArrowUpRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { api } from "@/lib/api-client";
+import { api, tokenStorage } from "@/lib/api-client";
 
 // ─── Skeleton ─────────────────────────────────────────────────────────────────
 function Skeleton({ className = "" }: { className?: string }) {
@@ -233,13 +233,25 @@ function makeChartData(period: Period, base: number, variance: number) {
   return months.map((label, i) => ({ label, value: Math.max(0, Math.round(base * 30 + Math.sin(i * 0.4) * variance * 20 + Math.random() * 100)) }));
 }
 
+const PERIOD_TO_PRESET: Record<Period, string> = {
+  "7d": "last_7_days",
+  "30d": "last_30_days",
+  "90d": "last_90_days",
+  "12m": "this_year",
+};
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Main Analytics Page
 // ─────────────────────────────────────────────────────────────────────────────
 export default function AnalyticsPage() {
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [period, setPeriod] = useState<Period>("30d");
   const [stats, setStats] = useState<any>({});
+  const [certStats, setCertStats] = useState<any>(null);
+  const [emailStats, setEmailStats] = useState<any>(null);
+  const [verifStats, setVerifStats] = useState<any>(null);
+  const [storageStats, setStorageStats] = useState<any>(null);
   const [certSeries, setCertSeries] = useState<{ label: string; value: number }[]>([]);
   const [emailSeries, setEmailSeries] = useState<{ label: string; value: number }[]>([]);
   const [verifSeries, setVerifSeries] = useState<{ label: string; value: number }[]>([]);
@@ -251,12 +263,27 @@ export default function AnalyticsPage() {
     { id: "12m", label: "12 months" },
   ];
 
+  const extractSeries = (raw: any, fallbackLabel = "Period"): { label: string; value: number }[] => {
+    const labels: string[] = raw?.labels || raw?.trend?.labels || [];
+    const values: number[] = raw?.datasets?.[0]?.values || raw?.values || raw?.trend?.datasets?.[0]?.values || [];
+    if (labels.length > 0 && values.length > 0) {
+      return labels.map((label, i) => ({ label, value: Number(values[i] || 0) }));
+    }
+    if (Array.isArray(raw)) {
+      return raw.map((item: any, i: number) => ({
+        label: item.label || item.date || `${fallbackLabel} ${i + 1}`,
+        value: Number(item.value ?? item.count ?? 0),
+      }));
+    }
+    return [];
+  };
+
   const load = useCallback(async () => {
     setLoading(true);
-    try {
-      const dash = await api.analytics.getDashboard();
-      setStats(dash);
-    } catch {
+    setErrorMsg(null);
+    const demoMode = tokenStorage.isDemoMode();
+
+    if (demoMode) {
       setStats({
         total_certificates: 3240,
         certificates_this_month: 1250,
@@ -268,24 +295,102 @@ export default function AnalyticsPage() {
         email_delivery_rate: 97.1,
         quota_used_pct: 42,
       });
+      setCertSeries(makeChartData(period, 42, 15));
+      setEmailSeries(makeChartData(period, 38, 12));
+      setVerifSeries(makeChartData(period, 28, 20));
+      setCertStats({ total: 3240, active: 3100, revoked: 140 });
+      setEmailStats({ delivered: 2765, opened: 1847, bounced: 134, failed: 87, delivery_rate: 97.1 });
+      setVerifStats({ total: 4890, valid: 4511, revoked: 248, not_found: 131, valid_rate: 92.4 });
+      setStorageStats({ used_bytes: 130547712, limit_bytes: 26843545600, usage_percentage: 0.5 });
+      setLoading(false);
+      return;
     }
-    // Always generate chart data
-    setCertSeries(makeChartData(period, 42, 15));
-    setEmailSeries(makeChartData(period, 38, 12));
-    setVerifSeries(makeChartData(period, 28, 20));
-    setLoading(false);
+
+    const preset = PERIOD_TO_PRESET[period];
+    try {
+      const [dashRes, certRes, emailRes, verifRes, storRes] = await Promise.allSettled([
+        api.analytics.getOverview(preset),
+        api.analytics.getCertificateStats(preset),
+        api.analytics.getEmailStats(preset),
+        api.analytics.getVerificationStats(preset),
+        api.analytics.getStorageStats(),
+      ]);
+
+      if (dashRes.status === "fulfilled") {
+        const dash = dashRes.value;
+        setStats(dash);
+        setCertSeries(extractSeries(dash?.issuance_trend, "Day"));
+      } else {
+        setStats({});
+        setCertSeries([]);
+        setErrorMsg("Unable to load analytics metrics from the server.");
+      }
+
+      if (certRes.status === "fulfilled") {
+        setCertStats(certRes.value);
+      } else {
+        setCertStats(null);
+      }
+
+      if (emailRes.status === "fulfilled") {
+        setEmailStats(emailRes.value);
+        setEmailSeries(extractSeries(emailRes.value?.trend || emailRes.value?.series, "Day"));
+      } else {
+        setEmailStats(null);
+        setEmailSeries([]);
+      }
+
+      if (verifRes.status === "fulfilled") {
+        setVerifStats(verifRes.value);
+        setVerifSeries(extractSeries(verifRes.value?.trend || verifRes.value?.series, "Day"));
+      } else {
+        setVerifStats(null);
+        setVerifSeries([]);
+      }
+
+      if (storRes.status === "fulfilled") {
+        setStorageStats(storRes.value);
+      } else {
+        setStorageStats(null);
+      }
+    } catch (err) {
+      setStats({});
+      setCertSeries([]);
+      setEmailSeries([]);
+      setVerifSeries([]);
+      setErrorMsg(err instanceof Error ? err.message : "Failed to load analytics data.");
+    } finally {
+      setLoading(false);
+    }
   }, [period]);
 
   useEffect(() => { load(); }, [load]);
 
-  const sparkCerts = fakeSeries(12, 42, 10);
-  const sparkVerif = fakeSeries(12, 28, 12);
-  const sparkEmail = fakeSeries(12, 38, 8);
-  const sparkCreds = fakeSeries(12, 18, 6);
+  const demoMode = tokenStorage.isDemoMode();
+  const sparkCerts = demoMode ? fakeSeries(12, 42, 10) : certSeries.slice(-12).map(d => d.value);
+  const sparkVerif = demoMode ? fakeSeries(12, 28, 12) : verifSeries.slice(-12).map(d => d.value);
+  const sparkEmail = demoMode ? fakeSeries(12, 38, 8) : emailSeries.slice(-12).map(d => d.value);
+  const sparkCreds = demoMode ? fakeSeries(12, 18, 6) : certSeries.slice(-12).map(d => d.value);
 
-  const certTotal = certSeries.reduce((s, d) => s + d.value, 0);
-  const emailTotal = emailSeries.reduce((s, d) => s + d.value, 0);
-  const verifTotal = verifSeries.reduce((s, d) => s + d.value, 0);
+  const certTotal = certSeries.reduce((s, d) => s + d.value, 0) || (stats.total_certificates ?? 0);
+  const emailTotal = emailSeries.reduce((s, d) => s + d.value, 0) || (stats.emails_sent ?? 0);
+  const verifTotal = verifSeries.reduce((s, d) => s + d.value, 0) || (stats.verification_scans ?? 0);
+
+  const validVerifs = verifStats?.valid ?? verifStats?.successful ?? stats.verification_scans ?? 0;
+  const revokedVerifs = verifStats?.revoked ?? 0;
+  const notFoundVerifs = verifStats?.not_found ?? verifStats?.invalid ?? 0;
+  const verifRatePct = verifStats?.valid_rate ?? stats.verification_rate ?? 0;
+
+  const deliveredEmails = emailStats?.delivered ?? emailStats?.sent ?? stats.emails_sent ?? 0;
+  const openedEmails = emailStats?.opened ?? 0;
+  const bouncedEmails = emailStats?.bounced ?? 0;
+  const failedEmails = emailStats?.failed ?? 0;
+  const deliveryRatePct = emailStats?.delivery_rate ?? stats.email_delivery_rate ?? 0;
+
+  const usedMb = storageStats?.used_mb ?? Math.round(((storageStats?.used_bytes ?? 0) / (1024 * 1024)) * 10) / 10;
+  const storagePct = storageStats?.usage_percentage ?? 0;
+  const changeVal = Number(stats.certificates_change_pct ?? 0);
+  const changeLabel = `${changeVal >= 0 ? "+" : ""}${changeVal}%`;
 
   return (
     <div className="p-6 lg:p-8 space-y-8 max-w-screen-2xl mx-auto">
@@ -311,12 +416,19 @@ export default function AnalyticsPage() {
         </div>
       </div>
 
+      {errorMsg && (
+        <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-[13px] text-red-700 flex items-center justify-between">
+          <span>{errorMsg}</span>
+          <button onClick={() => setErrorMsg(null)} className="text-[12px] font-semibold hover:underline">Dismiss</button>
+        </div>
+      )}
+
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <KpiCard label="Certificates" value={stats.total_certificates || 3240} change="+18.4%" changeUp sub="Total generated" icon={Award} iconColor="bg-indigo-50 text-indigo-600" sparklineValues={sparkCerts} sparklineColor="#635BFF" loading={loading} />
-        <KpiCard label="Verifications" value={stats.verification_scans || 4890} change={`${stats.verification_rate || 92.4}% valid`} changeUp sub="QR + SHA-256 scans" icon={CheckCircle2} iconColor="bg-emerald-50 text-emerald-600" sparklineValues={sparkVerif} sparklineColor="#10B981" loading={loading} />
-        <KpiCard label="Emails Delivered" value={stats.emails_sent || 3012} change={`${stats.email_delivery_rate || 97.1}% rate`} changeUp sub="Transactional delivery" icon={Mail} iconColor="bg-blue-50 text-blue-600" sparklineValues={sparkEmail} sparklineColor="#3B82F6" loading={loading} />
-        <KpiCard label="Digital Credentials" value={stats.total_credentials || 840} change="+12%" changeUp sub="W3C VC + Open Badges" icon={ShieldCheck} iconColor="bg-purple-50 text-purple-600" sparklineValues={sparkCreds} sparklineColor="#8B5CF6" loading={loading} />
+        <KpiCard label="Certificates" value={stats.total_certificates ?? 0} change={changeLabel} changeUp={changeVal >= 0} sub="Total generated" icon={Award} iconColor="bg-indigo-50 text-indigo-600" sparklineValues={sparkCerts.length >= 2 ? sparkCerts : undefined} sparklineColor="#635BFF" loading={loading} />
+        <KpiCard label="Verifications" value={stats.verification_scans ?? 0} change={`${verifRatePct}% valid`} changeUp sub="QR + SHA-256 scans" icon={CheckCircle2} iconColor="bg-emerald-50 text-emerald-600" sparklineValues={sparkVerif.length >= 2 ? sparkVerif : undefined} sparklineColor="#10B981" loading={loading} />
+        <KpiCard label="Emails Delivered" value={stats.emails_sent ?? 0} change={`${deliveryRatePct}% rate`} changeUp sub="Transactional delivery" icon={Mail} iconColor="bg-blue-50 text-blue-600" sparklineValues={sparkEmail.length >= 2 ? sparkEmail : undefined} sparklineColor="#3B82F6" loading={loading} />
+        <KpiCard label="Active Credentials" value={stats.total_credentials ?? 0} change={certStats?.active !== undefined ? `${certStats.active} active` : "Verified"} changeUp sub="Certificates & credentials" icon={ShieldCheck} iconColor="bg-purple-50 text-purple-600" sparklineValues={sparkCreds.length >= 2 ? sparkCreds : undefined} sparklineColor="#8B5CF6" loading={loading} />
       </div>
 
       {/* Main charts grid */}
@@ -329,11 +441,15 @@ export default function AnalyticsPage() {
               <p className="text-[12px] text-[var(--color-text-secondary)] mt-0.5">{certTotal.toLocaleString()} total in period</p>
             </div>
             <span className="text-[12px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full flex items-center gap-1">
-              <TrendingUp className="w-3.5 h-3.5" />+18.4%
+              <TrendingUp className="w-3.5 h-3.5" />{changeLabel}
             </span>
           </div>
-          {loading ? <Skeleton className="h-32 w-full" /> : (
+          {loading ? <Skeleton className="h-32 w-full" /> : certSeries.length > 0 ? (
             <BarChartInline data={certSeries} color="#635BFF" height={140} showValues />
+          ) : (
+            <div className="h-32 flex items-center justify-center text-[13px] text-[var(--color-text-tertiary)]">
+              No issuance trend datapoints recorded for this period yet.
+            </div>
           )}
         </div>
 
@@ -345,11 +461,15 @@ export default function AnalyticsPage() {
               <p className="text-[12px] text-[var(--color-text-secondary)] mt-0.5">{emailTotal.toLocaleString()} sent in period</p>
             </div>
             <span className="text-[12px] font-semibold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-full flex items-center gap-1">
-              <TrendingUp className="w-3.5 h-3.5" />97.1% delivered
+              <TrendingUp className="w-3.5 h-3.5" />{deliveryRatePct}% delivered
             </span>
           </div>
-          {loading ? <Skeleton className="h-32 w-full" /> : (
+          {loading ? <Skeleton className="h-32 w-full" /> : emailSeries.length > 0 ? (
             <BarChartInline data={emailSeries} color="#3B82F6" height={140} showValues />
+          ) : (
+            <div className="h-32 flex items-center justify-center text-[13px] text-[var(--color-text-tertiary)]">
+              No email delivery trend datapoints recorded for this period yet.
+            </div>
           )}
         </div>
 
@@ -360,10 +480,14 @@ export default function AnalyticsPage() {
               <h3 className="text-[15px] font-bold text-[var(--color-text)]">Public Verifications</h3>
               <p className="text-[12px] text-[var(--color-text-secondary)] mt-0.5">{verifTotal.toLocaleString()} verifications in period</p>
             </div>
-            <span className="text-[12px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">92.4% valid</span>
+            <span className="text-[12px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">{verifRatePct}% valid</span>
           </div>
-          {loading ? <Skeleton className="h-32 w-full" /> : (
+          {loading ? <Skeleton className="h-32 w-full" /> : verifSeries.length > 0 ? (
             <BarChartInline data={verifSeries} color="#10B981" height={140} showValues />
+          ) : (
+            <div className="h-32 flex items-center justify-center text-[13px] text-[var(--color-text-tertiary)]">
+              No verification scan datapoints recorded for this period yet.
+            </div>
           )}
         </div>
 
@@ -374,18 +498,18 @@ export default function AnalyticsPage() {
             <div>
               <p className="text-[12px] font-bold text-[var(--color-text-tertiary)] uppercase tracking-wide mb-3">Verification Status</p>
               <DonutChart size={80} segments={[
-                { label: "Valid", value: 4511, color: "#10B981" },
-                { label: "Revoked", value: 248, color: "#F59E0B" },
-                { label: "Not Found", value: 131, color: "#EF4444" },
+                { label: "Valid", value: validVerifs, color: "#10B981" },
+                { label: "Revoked", value: revokedVerifs, color: "#F59E0B" },
+                { label: "Not Found", value: notFoundVerifs, color: "#EF4444" },
               ]} />
             </div>
             <div className="border-t border-[var(--color-border)] pt-6">
               <p className="text-[12px] font-bold text-[var(--color-text-tertiary)] uppercase tracking-wide mb-3">Email Delivery Status</p>
               <DonutChart size={80} segments={[
-                { label: "Delivered", value: 2765, color: "#3B82F6" },
-                { label: "Opened", value: 1847, color: "#8B5CF6" },
-                { label: "Bounced", value: 134, color: "#EF4444" },
-                { label: "Failed", value: 87, color: "#F59E0B" },
+                { label: "Delivered", value: deliveredEmails, color: "#3B82F6" },
+                { label: "Opened", value: openedEmails, color: "#8B5CF6" },
+                { label: "Bounced", value: bouncedEmails, color: "#EF4444" },
+                { label: "Failed", value: failedEmails, color: "#F59E0B" },
               ]} />
             </div>
           </div>
@@ -395,10 +519,10 @@ export default function AnalyticsPage() {
       {/* Bottom stats row */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {[
-          { label: "Avg. Issuance Latency", value: "2.4s", sub: "P95: 4.1s · P99: 7.8s", color: "indigo" },
-          { label: "Peak Daily Volume", value: "1,240", sub: "Certificates on peak day", color: "emerald" },
-          { label: "Total Storage Used", value: "124.5 MB", sub: "of 25 GB quota · 0.5%", color: "purple" },
-        ].map(({ label, value, sub, color }) => (
+          { label: "Active Certificates", value: String(certStats?.active ?? stats.total_credentials ?? 0), sub: "Non-revoked issued credentials" },
+          { label: "Revoked Certificates", value: String(certStats?.revoked ?? 0), sub: "Cryptographically revoked records" },
+          { label: "Total Storage Used", value: `${usedMb} MB`, sub: `${storagePct}% of plan storage quota` },
+        ].map(({ label, value, sub }) => (
           <div key={label} className="bg-white rounded-2xl border border-[var(--color-border)] shadow-xs p-5">
             {loading ? (
               <div className="space-y-2"><Skeleton className="h-3 w-24" /><Skeleton className="h-7 w-16" /><Skeleton className="h-2.5 w-32" /></div>

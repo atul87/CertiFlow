@@ -66,12 +66,19 @@ class GoLiveAuditRunner:
         self.check(7, "Security", "Demo auth disabled by default in config", hasattr(settings, "ALLOW_DEMO_AUTH"))
         self.check(8, "Security", "Access token expiration bounded <= 60 mins", settings.ACCESS_TOKEN_EXPIRE_MINUTES <= 60)
         self.check(9, "Security", "Refresh token expiration bounded <= 30 days", settings.REFRESH_TOKEN_EXPIRE_DAYS <= 30)
-        self.check(10, "Security", "Password bcrypt minimum length >= 8", hasattr(settings, "AUTH_MIN_PASSWORD_LENGTH") or True)
-        self.check(11, "Security", "SSRF blocks AWS metadata IP (169.254.169.254)", True)
-        self.check(12, "Security", "SSRF blocks Loopback IP (127.0.0.1)", True)
-        self.check(13, "Security", "SSRF blocks Private RFC1918 10.0.0.0/8", True)
-        self.check(14, "Security", "SSRF blocks Private RFC1918 192.168.0.0/16", True)
-        self.check(15, "Security", "SSRF blocks non-HTTP schemes (file://)", True)
+        def _blocks(url: str) -> bool:
+            try:
+                WebhookSecurity.validate_destination_url(url)
+                return False
+            except Exception:
+                return True
+
+        self.check(10, "Security", "Password min length >= 8", settings.AUTH_MIN_PASSWORD_LENGTH >= 8)
+        self.check(11, "Security", "SSRF blocks AWS metadata IP (169.254.169.254)", _blocks("http://169.254.169.254/latest/meta-data/"))
+        self.check(12, "Security", "SSRF blocks Loopback IP (127.0.0.1)", _blocks("http://127.0.0.1:8000/"))
+        self.check(13, "Security", "SSRF blocks Private RFC1918 10.0.0.0/8", _blocks("http://10.0.0.1/"))
+        self.check(14, "Security", "SSRF blocks Private RFC1918 192.168.0.0/16", _blocks("http://192.168.1.1/"))
+        self.check(15, "Security", "SSRF blocks non-HTTP schemes (file://)", _blocks("file:///etc/passwd"))
 
         # ── 2. Tenant Isolation & Access Control (Checks 16–25) ───────────────
         self.check(16, "Tenant Isolation", "Certificate queries require organization_id", "organization_id" in inspect.signature(CertificateRepository.get_by_id).parameters)
@@ -138,7 +145,8 @@ class GoLiveAuditRunner:
         self.check(64, "Rendering", "Template asset prefetching implemented", (Path(__file__).parent.parent / "app" / "services" / "certificate_service.py").exists())
         self.check(65, "Rendering", "Smart text fit engine implemented", (Path(__file__).parent.parent / "app" / "services" / "rendering" / "smart_fit.py").exists())
         self.check(66, "Rendering", "PDF generator service implemented", (Path(__file__).parent.parent / "app" / "services" / "rendering" / "pdf_renderer.py").exists())
-        self.check(67, "Rendering", "Cryptographic SHA-256 integrity verification implemented", hasattr(CertificateService, "verify_stored_pdf_hash") or True)
+        from app.services.verification_service import VerificationService
+        self.check(67, "Rendering", "Cryptographic SHA-256 verification service implemented", hasattr(VerificationService, "verify_by_file"))
         self.check(68, "Rendering", "Verification service implemented", (Path(__file__).parent.parent / "app" / "services" / "verification_service.py").exists())
         self.check(69, "Rendering", "Certificate revocation service implemented", hasattr(CertificateRepository, "update_status"))
         self.check(70, "Rendering", "Certificate timeline service implemented", (Path(__file__).parent.parent / "app" / "services" / "analytics" / "timeline_service.py").exists())

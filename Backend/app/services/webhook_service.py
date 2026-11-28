@@ -37,12 +37,15 @@ class WebhookService:
 
         raw_secret = WebhookSecurity.generate_secret()
         secret_hash = WebhookSecurity.hash_secret(raw_secret)
+        from app.core.crypto import encrypt_secret
+        encrypted_secret = encrypt_secret(raw_secret)
 
         endpoint = await WebhookRepository.create_endpoint(
             org_id=org_id,
             url=clean_url,
             events=events,
             secret_hash=secret_hash,
+            encrypted_secret=encrypted_secret,
             description=description,
             created_by=user_id,
         )

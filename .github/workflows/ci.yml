@@ -65,6 +65,7 @@ jobs:
         working-directory: Backend
         env:
           APP_ENV: test
+          DEBUG: "false"
           MONGODB_URI: mongodb://localhost:27017
           MONGODB_DATABASE: certificate_platform_test
           REDIS_URL: redis://localhost:6379/0
@@ -104,8 +105,27 @@ jobs:
           tags: certiflow/worker:ci-test
 
   frontend-build:
-    name: Frontend Lint & Build
+    name: Frontend Build & Full-stack E2E
     runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:7.0
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --eval 'db.adminCommand(\"ping\")'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -115,6 +135,42 @@ jobs:
         with:
           node-version: 20
           cache: "npm"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: Backend/requirements-dev.txt
+
+      - name: Install Backend Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r Backend/requirements-dev.txt
+
+      - name: Start API for full-stack E2E
+        working-directory: Backend
+        env:
+          APP_ENV: test
+          DEBUG: "false"
+          MONGODB_URI: mongodb://127.0.0.1:27017
+          MONGODB_DATABASE: certificate_platform_e2e
+          REDIS_URL: redis://127.0.0.1:6379/0
+          JWT_SECRET_KEY: ci-e2e-jwt-secret-key-minimum-32-characters-long
+          ENCRYPTION_KEY: 6gc55SPFPysCkFBov54PmwrqNFmCEoP7_130tm9cNDc=
+          SIGNED_URL_SECRET: ci-e2e-signed-url-secret-minimum-32-characters
+          WEBHOOK_SIGNING_SECRET: ci-e2e-webhook-secret-minimum-32-characters
+          BILLING_PROVIDER: mock
+          BILLING_SECRET_KEY: ci_e2e_billing_secret
+          BILLING_WEBHOOK_SECRET: ci_e2e_billing_webhook_secret
+        run: |
+          nohup python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/certiflow-api.log" 2>&1 &
+          for attempt in {1..30}; do
+            curl --fail --silent http://127.0.0.1:8000/api/v1/health && exit 0
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/certiflow-api.log"
+          exit 1
 
       - name: Install Node Dependencies
         run: npm ci
@@ -126,13 +182,22 @@ jobs:
         run: npm run lint
 
       - name: Run Next.js Production Build
+        env:
+          NEXT_PUBLIC_API_URL: http://127.0.0.1:8000
         run: npm run build
 
       - name: Install Playwright Browser
         run: npx playwright install --with-deps chromium
 
       - name: Run Frontend E2E Tests
+        env:
+          NEXT_PUBLIC_API_URL: http://127.0.0.1:8000
+          CI: "true"
         run: npm run test:e2e -- --project=chromium
+
+      - name: Print API log on E2E failure
+        if: failure()
+        run: cat "$RUNNER_TEMP/certiflow-api.log" || true
 
   frontend-docker-build:
     name: Frontend Docker Build Verification

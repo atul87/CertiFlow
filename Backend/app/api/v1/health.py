@@ -1,14 +1,54 @@
+import hmac
 import os
 from typing import Dict, Any
-from fastapi import APIRouter, status, Response
+from fastapi import APIRouter, Request, status, Response
 from starlette.responses import JSONResponse
 from app.core.config import settings
 from app.core.database import DatabaseManager
+from app.core.exceptions import ForbiddenError, UnauthorizedError
+from app.core.security import decode_access_token
 from app.queue.redis import QueueManager
 from app.services.storage_service import StorageService
 from app.core.metrics import metrics
 
 router = APIRouter(tags=["Health & Diagnostics"])
+
+
+async def _ensure_observability_access(request: Request) -> None:
+    """Protect diagnostics and Prometheus metrics in production/staging environments."""
+    env = (settings.ENVIRONMENT or settings.APP_ENV or "development").lower().strip()
+    if env not in ("production", "prod", "staging"):
+        return
+
+    metrics_token = getattr(settings, "METRICS_AUTH_TOKEN", None)
+    auth_header = request.headers.get("Authorization") or ""
+    header_token = request.headers.get("X-Metrics-Token") or ""
+    if auth_header.startswith("Bearer "):
+        bearer = auth_header[7:].strip()
+    else:
+        bearer = ""
+
+    if metrics_token:
+        provided = header_token or bearer
+        if provided and hmac.compare_digest(provided, metrics_token):
+            return
+        raise UnauthorizedError(
+            message="Valid observability bearer or X-Metrics-Token required",
+            code="METRICS_UNAUTHORIZED",
+        )
+
+    raw_jwt = bearer or request.cookies.get(settings.COOKIE_ACCESS_NAME)
+    if not raw_jwt:
+        raise UnauthorizedError(
+            message="Authentication required for internal diagnostics",
+            code="METRICS_UNAUTHORIZED",
+        )
+    try:
+        payload = decode_access_token(raw_jwt)
+    except Exception:
+        raise ForbiddenError(message="Insufficient privileges for internal diagnostics", code="FORBIDDEN")
+    if not payload or payload.get("type") != "access":
+        raise ForbiddenError(message="Insufficient privileges for internal diagnostics", code="FORBIDDEN")
 
 
 @router.get("/health", summary="Basic service health check")
@@ -75,12 +115,13 @@ async def readiness_check():
 
     # 3. Storage Check
     try:
-        base_dir = StorageService.get_base_dir()
-        if not base_dir.exists():
-            base_dir.mkdir(parents=True, exist_ok=True)
-        test_file = base_dir / ".health_probe"
-        test_file.write_text("probe", encoding="utf-8")
-        test_file.unlink(missing_ok=True)
+        probe_key = f"_health/{settings.VERSION}.probe"
+        await StorageService.save_bytes(probe_key, b"probe", content_type="text/plain")
+        try:
+            if await StorageService.read_bytes(probe_key) != b"probe":
+                raise RuntimeError("storage probe returned unexpected content")
+        finally:
+            await StorageService.delete_bytes(probe_key)
         dependencies["storage"] = "ok"
     except Exception as e:
         dependencies["storage"] = f"error: {str(e)}"
@@ -108,7 +149,8 @@ async def get_version() -> Dict[str, Any]:
 
 
 @router.get("/build", summary="Internal build and service metadata")
-async def get_build() -> Dict[str, Any]:
+async def get_build(request: Request) -> Dict[str, Any]:
+    await _ensure_observability_access(request)
     return {
         "service": "certificate-api",
         "version": settings.VERSION,
@@ -119,7 +161,8 @@ async def get_build() -> Dict[str, Any]:
 
 
 @router.get("/metrics", summary="Prometheus metrics exporter")
-async def get_metrics():
+async def get_metrics(request: Request):
     """Returns application metrics formatted for Prometheus scraping."""
+    await _ensure_observability_access(request)
     content = metrics.generate_prometheus_text()
     return Response(content=content, media_type="text/plain; version=0.0.4; charset=utf-8")

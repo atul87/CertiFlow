@@ -34,6 +34,7 @@ class WebhookRepository:
         url: str,
         events: List[str],
         secret_hash: str,
+        encrypted_secret: Optional[str] = None,
         description: Optional[str] = None,
         created_by: Optional[str] = None,
     ) -> Dict[str, Any]:
@@ -44,6 +45,7 @@ class WebhookRepository:
             "url": url.strip(),
             "events": sorted(list(set(events))),
             "secret_hash": secret_hash,
+            "encrypted_secret": encrypted_secret,
             "description": description,
             "status": "active",  # active, disabled
             "created_by": ObjectId(created_by) if created_by else None,

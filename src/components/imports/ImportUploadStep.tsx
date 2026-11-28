@@ -56,7 +56,7 @@ export function ImportUploadStep({
       {/* Template selector */}
       <div>
         <label htmlFor="template-select" className="block text-[13px] font-semibold text-[var(--color-text)] mb-2">
-          Certificate Template <span className="text-[var(--color-text-tertiary)] font-normal">(optional)</span>
+          Certificate Template <span className="text-red-500">*</span>
         </label>
         <select
           id="template-select"
@@ -64,7 +64,7 @@ export function ImportUploadStep({
           onChange={(e) => onSelectTemplate(e.target.value)}
           className="w-full px-3.5 py-2.5 rounded-lg border border-[var(--color-border)] text-[14px] bg-[var(--color-background)] focus:outline-none focus:border-[var(--color-primary)] transition-colors"
         >
-          <option value="">— Select template (detect later) —</option>
+          <option value="">— Select template —</option>
           {templates.map((t) => (
             <option key={t.id} value={t.id}>
               {t.name}

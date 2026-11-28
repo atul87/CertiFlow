@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { Plus, Zap, FileSpreadsheet, RefreshCw } from "lucide-react";
 import {
@@ -12,18 +12,23 @@ import {
   UsageOverview,
   RecentActivity,
   QuickActions,
+  type ActivityEvent,
 } from "@/components/dashboard";
 import {
   useAnalyticsOverview,
+  useAnalyticsTrend,
   useIssuanceJobs,
   useBillingUsage,
 } from "@/lib/query";
+import { api, tokenStorage } from "@/lib/api-client";
 import { useOrganization } from "@/features/organization/organization-context";
 import { useAuth } from "@/features/auth/auth-guard";
 
 export default function AppDashboard() {
   const { currentOrganization } = useOrganization();
   const { user } = useAuth();
+  const [trendRange, setTrendRange] = useState<"7d" | "30d" | "90d">("30d");
+  const [activity, setActivity] = useState<ActivityEvent[]>([]);
 
   const {
     data: stats,
@@ -31,6 +36,13 @@ export default function AppDashboard() {
     isError: statsError,
     refetch: refetchStats,
   } = useAnalyticsOverview();
+
+  const {
+    data: trendData,
+    isLoading: trendLoading,
+    isError: trendError,
+    refetch: refetchTrend,
+  } = useAnalyticsTrend(trendRange);
 
   const {
     data: jobsData,
@@ -44,15 +56,48 @@ export default function AppDashboard() {
     refetch: refetchUsage,
   } = useBillingUsage();
 
+  const loadActivity = useCallback(async () => {
+    if (tokenStorage.isDemoMode()) return;
+    try {
+      const res = await api.system.getActivity({ limit: 8 });
+      const items = res?.items || (Array.isArray(res) ? res : []);
+      setActivity(
+        items.map((a: any) => ({
+          type: a.action || a.type || "activity",
+          description: a.description || `${a.action || "Event"} (${a.resource_type || "workspace"})`,
+          timestamp: a.created_at || a.timestamp || new Date().toISOString(),
+        }))
+      );
+    } catch {
+      setActivity([]);
+    }
+  }, []);
+
+  useEffect(() => { loadActivity(); }, [loadActivity]);
+
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
-    await Promise.allSettled([refetchStats(), refetchJobs(), refetchUsage()]);
+    await Promise.allSettled([refetchStats(), refetchTrend(), refetchJobs(), refetchUsage(), loadActivity()]);
     setIsRefreshing(false);
   };
 
   const jobs = (jobsData as any)?.items || (Array.isArray(jobsData) ? jobsData : undefined);
+  const emailsSentCount = stats?.emails_sent ?? usage?.emails?.used ?? 0;
+  const emailDeliveryPct = stats?.email_delivery_rate ?? 0;
+  const emailsDeliveredEst = emailDeliveryPct > 0
+    ? Math.round(emailsSentCount * (emailDeliveryPct / 100))
+    : emailsSentCount;
+  const quotaLimit = usage?.certificates?.limit ?? 0;
+  const quotaUsed = usage?.certificates?.used ?? 0;
+  const mergedStats = stats
+    ? {
+        ...stats,
+        quota_remaining: stats.quota_remaining || Math.max(0, quotaLimit - quotaUsed),
+        quota_used_pct: stats.quota_used_pct || Math.round(usage?.certificates?.percent ?? 0),
+      }
+    : undefined;
 
   return (
     <div className="p-6 lg:p-8 space-y-8 max-w-screen-2xl mx-auto">
@@ -65,7 +110,7 @@ export default function AppDashboard() {
             </span>
             <span className="text-[12px] text-[var(--color-text-tertiary)]">•</span>
             <span className="text-[12px] text-[var(--color-text-secondary)] font-medium">
-              {currentOrganization?.plan || "Professional"} Plan
+              {currentOrganization?.plan || usage?.plan || "Free"} Plan
             </span>
           </div>
           <h1 className="text-[26px] font-bold tracking-tight text-[var(--color-text)]">
@@ -115,7 +160,7 @@ export default function AppDashboard() {
 
       {/* Primary KPI Grid */}
       <KPIGrid
-        stats={stats}
+        stats={mergedStats}
         isLoading={statsLoading}
         isError={statsError}
         onRetry={refetchStats}
@@ -125,21 +170,27 @@ export default function AppDashboard() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Column (Volume & Active Batches) */}
         <div className="lg:col-span-8 space-y-6">
-          <CertificateTrend />
+          <CertificateTrend
+            data={trendData}
+            isLoading={trendLoading}
+            isError={trendError}
+            onRetry={refetchTrend}
+            onRangeChange={setTrendRange}
+          />
           <IssuanceOverview jobs={jobs} isLoading={jobsLoading} />
-          <RecentActivity isLoading={statsLoading} />
+          <RecentActivity activity={activity} isLoading={statsLoading} />
         </div>
 
         {/* Right Column (Usage, Email Health & Verification) */}
         <div className="lg:col-span-4 space-y-6">
           <UsageOverview usage={usage} isLoading={usageLoading} />
           <EmailOverview
-            sent={stats?.emails_sent}
-            delivered={Math.round((stats?.emails_sent || 23100) * 0.992)}
+            sent={emailsSentCount}
+            delivered={emailsDeliveredEst}
             isLoading={statsLoading}
           />
           <VerificationOverview
-            totalScans={stats?.verification_scans}
+            totalScans={stats?.verification_scans ?? 0}
             isLoading={statsLoading}
           />
         </div>

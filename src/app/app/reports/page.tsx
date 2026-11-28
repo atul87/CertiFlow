@@ -20,7 +20,7 @@ import {
   Calendar,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { api } from "@/lib/api-client";
+import { api, tokenStorage, orgStorage } from "@/lib/api-client";
 import type { Report, ReportType } from "@/types";
 
 // ─── Skeleton ─────────────────────────────────────────────────────────────────
@@ -68,6 +68,8 @@ const DEMO_REPORTS: Report[] = [
 // ─────────────────────────────────────────────────────────────────────────────
 export default function ReportsPage() {
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [reports, setReports] = useState<Report[]>([]);
   const [showCreate, setShowCreate] = useState(false);
   const [createForm, setCreateForm] = useState<{ name: string; type: ReportType; format: "csv" | "pdf"; }>({
@@ -79,11 +81,18 @@ export default function ReportsPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
+    setErrorMsg(null);
+    if (tokenStorage.isDemoMode()) {
+      setReports(DEMO_REPORTS);
+      setLoading(false);
+      return;
+    }
     try {
       const res = await api.reports.list();
       setReports(res?.items || (Array.isArray(res) ? res : []));
-    } catch {
-      setReports(DEMO_REPORTS);
+    } catch (err) {
+      setReports([]);
+      setErrorMsg(err instanceof Error ? err.message : "Failed to load reports.");
     } finally {
       setLoading(false);
     }
@@ -94,38 +103,77 @@ export default function ReportsPage() {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setCreating(true);
+    setErrorMsg(null);
     try {
-      const res = await api.reports.create({
-        name: createForm.name || `${REPORT_TYPE_CONFIG[createForm.type].label} Report`,
-        type: createForm.type,
-        format: createForm.format,
-      });
-      setReports(prev => [res, ...prev]);
-    } catch {
-      const mock: Report = {
-        id: `rep-${Date.now()}`,
-        name: createForm.name || `${REPORT_TYPE_CONFIG[createForm.type].label} Report`,
-        type: createForm.type,
-        status: "generating",
-        format: createForm.format,
-        created_at: new Date().toISOString(),
-      };
-      setReports(prev => [mock, ...prev]);
-      // Simulate completion after 3s
-      setTimeout(() => {
-        setReports(prev => prev.map(r => r.id === mock.id ? { ...r, status: "ready" as const, row_count: Math.floor(Math.random() * 3000 + 100), generated_at: new Date().toISOString() } : r));
-      }, 3000);
-    } finally {
-      setCreating(false);
+      if (tokenStorage.isDemoMode()) {
+        const mock: Report = {
+          id: `rep-${Date.now()}`,
+          name: createForm.name || `${REPORT_TYPE_CONFIG[createForm.type].label} Report`,
+          type: createForm.type,
+          status: "generating",
+          format: createForm.format,
+          created_at: new Date().toISOString(),
+        };
+        setReports(prev => [mock, ...prev]);
+        setTimeout(() => {
+          setReports(prev => prev.map(r => r.id === mock.id ? { ...r, status: "ready" as const, row_count: 100, generated_at: new Date().toISOString() } : r));
+        }, 1200);
+      } else {
+        const res = await api.reports.create({
+          name: createForm.name || `${REPORT_TYPE_CONFIG[createForm.type].label} Report`,
+          type: createForm.type,
+          format: createForm.format,
+        });
+        setReports(prev => [res, ...prev]);
+      }
       setShowCreate(false);
       setCreateForm({ name: "", type: "certificates", format: "csv" });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to create report.");
+    } finally {
+      setCreating(false);
     }
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm("Delete this report?")) return;
-    try { await api.reports.delete(id); } catch { /* demo */ }
-    setReports(prev => prev.filter(r => r.id !== id));
+    setErrorMsg(null);
+    try {
+      if (!tokenStorage.isDemoMode()) {
+        await api.reports.delete(id);
+      }
+      setReports(prev => prev.filter(r => r.id !== id));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to delete report.");
+    }
+  };
+
+  const handleDownload = async (rep: Report) => {
+    if (tokenStorage.isDemoMode()) return;
+    setDownloadingId(rep.id);
+    setErrorMsg(null);
+    try {
+      const headers: Record<string, string> = {};
+      const orgId = orgStorage.getOrgId();
+      if (orgId) headers["X-Organization-Id"] = orgId;
+      const resp = await fetch(api.reports.getDownloadUrl(rep.id), {
+        credentials: "include",
+        headers,
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${rep.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || rep.id}.${rep.format}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to download report.");
+    } finally {
+      setDownloadingId(null);
+    }
   };
 
   const relTime = (iso: string) => {
@@ -152,6 +200,13 @@ export default function ReportsPage() {
           </Button>
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-[13px] text-red-700 flex items-center justify-between">
+          <span>{errorMsg}</span>
+          <button onClick={() => setErrorMsg(null)} className="text-[12px] font-semibold hover:underline">Dismiss</button>
+        </div>
+      )}
 
       {/* Report type quick-create cards */}
       <div>
@@ -247,15 +302,15 @@ export default function ReportsPage() {
                   </div>
                   <div className="col-span-1 flex items-center justify-end gap-1">
                     {rep.status === "ready" && (
-                      <a
-                        href={api.reports.download(rep.id)}
-                        target="_blank"
-                        rel="noopener"
-                        className="p-1.5 rounded-lg text-gray-300 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
+                      <button
+                        type="button"
+                        onClick={() => handleDownload(rep)}
+                        disabled={downloadingId === rep.id}
+                        className="p-1.5 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors disabled:opacity-50"
                         title="Download"
                       >
-                        <Download className="w-3.5 h-3.5" />
-                      </a>
+                        {downloadingId === rep.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                      </button>
                     )}
                     <button
                       onClick={() => handleDelete(rep.id)}

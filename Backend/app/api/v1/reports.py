@@ -112,3 +112,18 @@ async def download_report_file(
         media_type=media_type,
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
+
+
+@router.delete(
+    "/{report_id}",
+    response_model=APIResponse[Dict[str, bool]],
+    summary="Delete a report job and its artifact",
+)
+async def delete_report_job(
+    report_id: str,
+    context: Dict[str, Any] = Depends(get_current_user_and_org),
+):
+    org_id = context.get("org_id") or context["organization"]["id"]
+    user_id = context.get("user_id") or context["user"]["id"]
+    await ReportService.delete_report(report_job_id=report_id, org_id=org_id, user_id=user_id)
+    return APIResponse.ok({"deleted": True})

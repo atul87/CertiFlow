@@ -5,10 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Award, ArrowRight, ShieldCheck, Check, Sparkles, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { api, ApiError } from "@/lib/api-client";
+import { api, ApiError, isDemoAuthEnabled, tokenStorage } from "@/lib/api-client";
 
 export default function SignupPage() {
   const router = useRouter();
+  const demoEnabled = isDemoAuthEnabled();
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -46,18 +47,23 @@ export default function SignupPage() {
       if (err instanceof ApiError) {
         setErrorMessage(err.message || "Registration failed. Please check your details.");
       } else {
-        setErrorMessage("Unable to connect to backend server. Make sure FastAPI is running on port 8000.");
+        setErrorMessage("Unable to connect to authentication server. Please try again.");
       }
       setLoading(false);
     }
   };
 
   const handleDemoMode = async () => {
+    if (!demoEnabled) return;
+    setLoading(true);
+    setErrorMessage(null);
     try {
       await api.auth.demoSession();
+      tokenStorage.setDemoMode(true);
       router.push("/app");
-    } catch {
-      router.push("/app");
+    } catch (err: any) {
+      setErrorMessage(err?.message || "Demo session is currently unavailable.");
+      setLoading(false);
     }
   };
 
@@ -159,14 +165,16 @@ export default function SignupPage() {
               Create Account with Backend
             </Button>
 
-            <button
-              type="button"
-              onClick={handleDemoMode}
-              className="w-full text-center text-[13px] text-gray-500 hover:text-gray-800 py-1 transition-colors flex items-center justify-center gap-1.5"
-            >
-              <span>Or continue directly in Demo Mode</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+            {demoEnabled && (
+              <button
+                type="button"
+                onClick={handleDemoMode}
+                className="w-full text-center text-[13px] text-gray-500 hover:text-gray-800 py-1 transition-colors flex items-center justify-center gap-1.5"
+              >
+                <span>Or continue directly in Demo Mode</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
           </form>
 
           <div className="mt-5 space-y-2 text-[12px] text-[var(--color-text-secondary)]">

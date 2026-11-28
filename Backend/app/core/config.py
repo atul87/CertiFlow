@@ -1,5 +1,5 @@
 from functools import lru_cache
-from typing import List, Union, Optional, Dict, Any
+from typing import Any, Dict, List, Optional, Union
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -32,11 +32,24 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 30
+    ENCRYPTION_KEY: Optional[str] = None
+    AUTH_MIN_PASSWORD_LENGTH: int = 8
 
     # Storage & Assets
+    STORAGE_TYPE: str = "local"
     STORAGE_DIR: str = "storage"
+    S3_BUCKET_NAME: Optional[str] = None
+    S3_REGION: str = "us-east-1"
+    S3_ENDPOINT_URL: Optional[str] = None
+    S3_ACCESS_KEY_ID: Optional[str] = None
+    S3_SECRET_ACCESS_KEY: Optional[str] = None
+    S3_PUBLIC_BASE_URL: Optional[str] = None
     MAX_ASSET_SIZE_MB: int = 15
     ALLOWED_IMAGE_TYPES: List[str] = ["image/png", "image/jpeg", "image/jpg", "image/svg+xml"]
+
+    @property
+    def STORAGE_PATH(self) -> str:
+        return self.STORAGE_DIR
 
     # Redis & Job Queue (P4)
     REDIS_URL: str = "redis://localhost:6379"
@@ -53,6 +66,12 @@ class Settings(BaseSettings):
 
     # Email Delivery & Notification System (P6)
     EMAIL_PROVIDER: str = "mock"
+    SMTP_HOST: str = "localhost"
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: Optional[str] = None
+    SMTP_PASSWORD: Optional[str] = None
+    SMTP_USE_TLS: bool = True
+    SENDGRID_API_KEY: Optional[str] = None
     EMAIL_WORKER_CONCURRENCY: int = 5
     EMAIL_SEND_TIMEOUT: int = 30
     EMAIL_MAX_RETRIES: int = 3
@@ -62,6 +81,7 @@ class Settings(BaseSettings):
     WEBHOOK_SIGNING_SECRET: str = "certiflow-webhook-signature-secret-key!"
     DEFAULT_SENDER_NAME: str = "CertiFlow"
     DEFAULT_SENDER_EMAIL: str = "certificates@certiflow.io"
+    DEFAULT_FROM_EMAIL: Optional[str] = None
 
     # Analytics & Reporting System (P7)
     ANALYTICS_CACHE_TTL_SECONDS: int = 60
@@ -90,6 +110,8 @@ class Settings(BaseSettings):
     MAX_ZIP_EXTRACT_FILES: int = 1000
     MAX_ZIP_EXTRACT_SIZE_MB: int = 100
     ENABLE_PROMETHEUS_METRICS: bool = True
+    ENABLE_API_DOCS: bool = False
+    METRICS_AUTH_TOKEN: Optional[str] = None
     STUCK_JOB_TIMEOUT_SECONDS: int = 600
     HEARTBEAT_INTERVAL_SECONDS: int = 30
     BUILD_COMMIT: str = "certiflow-p10-prod"
@@ -99,6 +121,14 @@ class Settings(BaseSettings):
     BILLING_PROVIDER: str = "mock"
     BILLING_SECRET_KEY: str = "sk_test_certiflow_mock_billing_secret_key_32c"
     BILLING_WEBHOOK_SECRET: str = "whsec_mock_billing_webhook_secret_key_32c"
+    STRIPE_SECRET_KEY: Optional[str] = None
+    STRIPE_PRICE_STARTER_MONTHLY: Optional[str] = None
+    STRIPE_PRICE_PRO_MONTHLY: Optional[str] = None
+    STRIPE_PRICE_BUSINESS_MONTHLY: Optional[str] = None
+    STRIPE_PRICE_STARTER_YEARLY: Optional[str] = None
+    STRIPE_PRICE_PRO_YEARLY: Optional[str] = None
+    STRIPE_PRICE_BUSINESS_YEARLY: Optional[str] = None
+    STRIPE_PRICE_IDS: Dict[str, str] = {}
     BILLING_CURRENCY: str = "INR"
     DEFAULT_TRIAL_DAYS: int = 14
     BILLING_GRACE_PERIOD_DAYS: int = 7
@@ -143,6 +173,14 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_production_secrets(self) -> "Settings":
         """Fail startup immediately if production/staging uses default or insecure secrets — P12.04."""
+        if self.DEFAULT_FROM_EMAIL and self.DEFAULT_SENDER_EMAIL == "certificates@certiflow.io":
+            self.DEFAULT_SENDER_EMAIL = self.DEFAULT_FROM_EMAIL
+
+        if self.BILLING_PROVIDER.lower().strip() == "stripe" and self.STRIPE_SECRET_KEY and (
+            "mock" in self.BILLING_SECRET_KEY
+        ):
+            self.BILLING_SECRET_KEY = self.STRIPE_SECRET_KEY
+
         env = (self.ENVIRONMENT or self.APP_ENV or "").lower().strip()
         if env in ("production", "prod", "staging"):
             insecure_jwt_defaults = {
@@ -176,6 +214,33 @@ class Settings(BaseSettings):
             ):
                 raise ValueError(
                     "CRITICAL PRODUCTION SECURITY ERROR: Insecure or default WEBHOOK_SIGNING_SECRET configured in production/staging."
+                )
+
+            if not self.ENCRYPTION_KEY:
+                raise ValueError(
+                    "CRITICAL PRODUCTION SECURITY ERROR: ENCRYPTION_KEY must be configured in production/staging."
+                )
+            try:
+                from cryptography.fernet import Fernet
+                Fernet(self.ENCRYPTION_KEY.encode("utf-8"))
+            except Exception as exc:
+                raise ValueError(
+                    "CRITICAL PRODUCTION SECURITY ERROR: ENCRYPTION_KEY must be a valid 32-byte urlsafe base64 Fernet key."
+                ) from exc
+
+            if self.STORAGE_TYPE.lower().strip() == "s3" and not self.S3_BUCKET_NAME:
+                raise ValueError(
+                    "CRITICAL PRODUCTION CONFIGURATION ERROR: S3_BUCKET_NAME is required when STORAGE_TYPE=s3."
+                )
+
+            if self.EMAIL_PROVIDER.lower().strip() == "sendgrid" and not self.SENDGRID_API_KEY:
+                raise ValueError(
+                    "CRITICAL PRODUCTION CONFIGURATION ERROR: SENDGRID_API_KEY is required when EMAIL_PROVIDER=sendgrid."
+                )
+
+            if env in ("production", "prod") and self.EMAIL_PROVIDER.lower().strip() == "smtp" and self.SMTP_HOST.lower().strip() == "mailhog":
+                raise ValueError(
+                    "CRITICAL PRODUCTION CONFIGURATION ERROR: mailhog cannot be used as SMTP_HOST in production."
                 )
 
             if self.BILLING_PROVIDER != "mock" and (

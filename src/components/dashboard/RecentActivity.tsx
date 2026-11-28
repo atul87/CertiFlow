@@ -1,6 +1,7 @@
 "use client";
 
 import { Award, Zap, Mail, ShieldCheck, Key, Clock } from "lucide-react";
+import { tokenStorage } from "@/lib/api-client";
 
 export interface ActivityEvent {
   type: string;
@@ -23,7 +24,11 @@ const DEFAULT_ACTIVITY = [
 ];
 
 export function RecentActivity({ activity, isLoading }: RecentActivityProps) {
-  const displayEvents = activity && activity.length > 0 ? activity : DEFAULT_ACTIVITY;
+  const displayEvents = activity && activity.length > 0
+    ? activity
+    : tokenStorage.isDemoMode()
+    ? DEFAULT_ACTIVITY
+    : [];
 
   function getIcon(type: string) {
     if (type.includes("cert")) return { icon: Award, bg: "bg-indigo-50", color: "text-indigo-600" };

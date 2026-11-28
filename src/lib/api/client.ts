@@ -1,10 +1,13 @@
 /**
  * CertiFlow Base HTTP Client
- * Manages authorization tokens, organization context headers, and error handling.
+ * Manages authorization tokens, organization context headers, CSRF protection, and error handling.
  */
 
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
+export const isDemoAuthEnabled = (): boolean =>
+  process.env.NEXT_PUBLIC_ALLOW_DEMO_AUTH === "true";
 
 export interface ApiEnvelope<T = any> {
   success: boolean;
@@ -37,55 +40,38 @@ export class ApiError extends Error {
   }
 }
 
-// CSRF token extractor from document.cookie
 export function getCsrfToken(): string | null {
   if (typeof document === "undefined") return null;
   const match = document.cookie.match(new RegExp("(?:^|;\\s*)certiflow_csrf_token=([^;]*)"));
   return match ? decodeURIComponent(match[1]) : null;
 }
 
-// Session management helpers (P13.1 — tokens reside purely in HttpOnly cookies)
 export const tokenStorage = {
-  getAccess: (): string | null => {
-    if (typeof window === "undefined") return null;
-    return localStorage.getItem("certiflow_access_token");
-  },
-  getRefresh: (): string | null => {
-    if (typeof window === "undefined") return null;
-    return localStorage.getItem("certiflow_refresh_token");
-  },
-  setTokens: (access: string, refresh?: string | null) => {
-    if (typeof window === "undefined") return;
-    localStorage.setItem("certiflow_access_token", access);
-    if (refresh) {
-      localStorage.setItem("certiflow_refresh_token", refresh);
-    }
-  },
   clearTokens: () => {
     if (typeof window !== "undefined") {
       localStorage.removeItem("certiflow_demo_mode");
-      localStorage.removeItem("certiflow_access_token");
-      localStorage.removeItem("certiflow_refresh_token");
     }
   },
-  isAuthenticated: (): boolean => {
-    return tokenStorage.isDemoMode() || (typeof document !== "undefined" && !!getCsrfToken());
-  },
   isDemoMode: (): boolean => {
-    if (typeof window === "undefined") return false;
+    if (typeof window === "undefined" || !isDemoAuthEnabled()) return false;
     return localStorage.getItem("certiflow_demo_mode") === "true";
   },
   setDemoMode: (enabled: boolean) => {
     if (typeof window === "undefined") return;
-    if (enabled) {
+    if (enabled && isDemoAuthEnabled()) {
       localStorage.setItem("certiflow_demo_mode", "true");
     } else {
       localStorage.removeItem("certiflow_demo_mode");
     }
   },
+  isAuthenticated: (): boolean => {
+    return (
+      tokenStorage.isDemoMode() ||
+      (typeof document !== "undefined" && Boolean(getCsrfToken()))
+    );
+  },
 };
 
-// Organization context helper
 export const orgStorage = {
   getOrgId: (): string | null => {
     if (typeof window === "undefined") return null;
@@ -120,7 +106,12 @@ async function tryRefreshToken(): Promise<boolean> {
         credentials: "include",
       });
 
-      return res.ok;
+      if (!res.ok) {
+        tokenStorage.clearTokens();
+        return false;
+      }
+
+      return true;
     } catch {
       return false;
     } finally {
@@ -131,12 +122,6 @@ async function tryRefreshToken(): Promise<boolean> {
   return refreshPromise;
 }
 
-/**
- * Core HTTP Request Wrapper (P13.1 Hardened)
- * - Automatically sends credentials: "include" for HttpOnly session cookies
- * - Automatically attaches X-CSRF-Token header on state-mutating requests
- * - Seamlessly rotates sessions on 401 Unauthorized
- */
 export async function apiRequest<T = any>(
   endpoint: string,
   options: RequestInit = {}
@@ -145,19 +130,11 @@ export async function apiRequest<T = any>(
   const headers = new Headers(options.headers || {});
   const method = (options.method || "GET").toUpperCase();
 
-  // Attach Bearer token if available
-  const token = tokenStorage.getAccess();
-  if (token && !headers.has("Authorization")) {
-    headers.set("Authorization", `Bearer ${token}`);
-  }
-
-  // Attach X-Organization-Id header if available
   const orgId = orgStorage.getOrgId();
   if (orgId && !headers.has("X-Organization-Id")) {
     headers.set("X-Organization-Id", orgId);
   }
 
-  // Attach CSRF protection header for mutating browser requests (P13.1)
   if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
     const csrf = getCsrfToken();
     if (csrf && !headers.has("X-CSRF-Token")) {
@@ -165,7 +142,6 @@ export async function apiRequest<T = any>(
     }
   }
 
-  // Set default JSON Content-Type unless body is FormData
   if (!(options.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
@@ -177,7 +153,6 @@ export async function apiRequest<T = any>(
       headers,
     });
 
-    // Handle token refresh on 401 Unauthorized (unless already calling auth endpoints)
     if (
       response.status === 401 &&
       !endpoint.includes("/auth/login") &&

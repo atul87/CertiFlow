@@ -107,9 +107,9 @@ export function DemoVideoModal({ isOpen, onClose }: DemoVideoModalProps) {
           <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 bg-[#161616]">
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-              <h3 className="text-[14px] font-semibold tracking-wide">
+              <h2 className="text-[14px] font-semibold tracking-wide">
                 CertiFlow 60-Second Product Walkthrough
-              </h3>
+              </h2>
             </div>
             <button
               onClick={onClose}

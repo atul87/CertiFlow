@@ -9,8 +9,15 @@ logger = logging.getLogger(__name__)
 
 def get_redis_settings() -> RedisSettings:
     rs = RedisSettings.from_dsn(settings.REDIS_URL)
-    rs.conn_timeout = 1 if settings.APP_ENV == "test" else 2
-    rs.conn_retries = 1 if settings.APP_ENV == "test" else 2
+    env = (settings.ENVIRONMENT or settings.APP_ENV or "").lower().strip()
+    if env in ("test", "development"):
+        rs.conn_timeout = 1
+        rs.conn_retries = 0
+        rs.conn_retry_delay = 0
+    else:
+        rs.conn_timeout = 2
+        rs.conn_retries = 1
+        rs.conn_retry_delay = 1
     return rs
 
 
@@ -45,8 +52,8 @@ class QueueManager:
 
         import time
         now = time.time()
-        # Cooldown: 10s in test to avoid slow loops, 2s in production/staging to allow prompt self-healing
-        cooldown = 10 if settings.APP_ENV == "test" else 2
+        env = (settings.ENVIRONMENT or settings.APP_ENV or "").lower().strip()
+        cooldown = 15 if env in ("test", "development") else 5
         if cls._failed_attempt and (now - cls._last_attempt_time < cooldown):
             return None
         cls._last_attempt_time = now
@@ -57,6 +64,7 @@ class QueueManager:
             logger.info("Connected to Redis ARQ pool at %s", settings.REDIS_URL)
         except Exception as exc:
             cls._failed_attempt = True
+            cls._last_attempt_time = time.time()
             cls._pool = None
             logger.warning("Could not connect to Redis ARQ pool: %s", exc)
             return None

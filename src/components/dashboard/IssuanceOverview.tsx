@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Zap, ChevronRight, CheckCircle2, AlertCircle, Clock, ArrowRight } from "lucide-react";
 import { IssuanceJob } from "@/types";
+import { tokenStorage } from "@/lib/api-client";
 
 interface IssuanceOverviewProps {
   jobs?: IssuanceJob[];
@@ -46,7 +47,11 @@ const DEFAULT_JOBS = [
 ];
 
 export function IssuanceOverview({ jobs, isLoading }: IssuanceOverviewProps) {
-  const displayJobs = jobs && jobs.length > 0 ? jobs.slice(0, 4) : DEFAULT_JOBS;
+  const displayJobs = jobs && jobs.length > 0
+    ? jobs.slice(0, 4)
+    : tokenStorage.isDemoMode()
+    ? DEFAULT_JOBS
+    : [];
 
   return (
     <div className="bg-white rounded-2xl border border-[var(--color-border)] p-6 shadow-xs">

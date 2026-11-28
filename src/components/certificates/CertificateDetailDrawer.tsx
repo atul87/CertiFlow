@@ -57,7 +57,7 @@ export function CertificateDetailDrawer({
               <CertificateStatusBadge status={certificate.status} />
             </div>
             <Link
-              href={`/verify/${certificate.id}`}
+              href={`/verify/${encodeURIComponent(certificate.verification_code || certificate.certificate_number || certificate.id)}`}
               target="_blank"
               rel="noopener"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[var(--color-border)] text-[12px] font-semibold text-[var(--color-text)] hover:bg-gray-50 transition-colors"
@@ -114,13 +114,13 @@ export function CertificateDetailDrawer({
               <div>
                 <p className="text-[var(--color-text-tertiary)] text-[10px] font-mono">SHA-256 HASH</p>
                 <p className="font-mono text-[11px] text-gray-700 break-all select-all mt-0.5">
-                  {certificate.sha256_hash || "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
+                  {certificate.sha256_hash || "Pending generation"}
                 </p>
               </div>
               <div>
                 <p className="text-[var(--color-text-tertiary)] text-[10px] font-mono">VERIFICATION CODE</p>
                 <p className="font-mono text-[11px] text-indigo-700 font-bold mt-0.5">
-                  {certificate.verification_code || "VC-DEFAULT"}
+                  {certificate.verification_code || "—"}
                 </p>
               </div>
             </div>

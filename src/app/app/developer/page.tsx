@@ -23,8 +23,8 @@ import {
   Terminal,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { api } from "@/lib/api-client";
-import type { ApiKey, Webhook as WebhookType } from "@/types";
+import { api, API_BASE_URL, tokenStorage } from "@/lib/api-client";
+import type { ApiKey, Webhook as WebhookType, WebhookLog } from "@/types";
 
 function Skeleton({ className = "" }: { className?: string }) {
   return <div className={`animate-pulse bg-gray-100 rounded-lg ${className}`} />;
@@ -51,13 +51,20 @@ const WEBHOOK_EVENTS = [
 
 const SCOPES = [
   { id: "certificates:read", label: "Certificates: Read" },
-  { id: "certificates:write", label: "Certificates: Write" },
+  { id: "certificates:create", label: "Certificates: Create" },
+  { id: "certificates:revoke", label: "Certificates: Revoke" },
   { id: "templates:read", label: "Templates: Read" },
-  { id: "templates:write", label: "Templates: Write" },
-  { id: "imports:write", label: "Imports: Write" },
+  { id: "templates:manage", label: "Templates: Manage" },
+  { id: "imports:read", label: "Imports: Read" },
+  { id: "imports:create", label: "Imports: Create" },
+  { id: "issuance:read", label: "Issuance: Read" },
+  { id: "issuance:create", label: "Issuance: Create" },
   { id: "credentials:read", label: "Credentials: Read" },
-  { id: "analytics:read", label: "Analytics: Read" },
-  { id: "team:read", label: "Team: Read" },
+  { id: "credentials:create", label: "Credentials: Create" },
+  { id: "webhooks:read", label: "Webhooks: Read" },
+  { id: "webhooks:manage", label: "Webhooks: Manage" },
+  { id: "email:read", label: "Email: Read" },
+  { id: "email:send", label: "Email: Send" },
 ];
 
 // ─── Copy button ──────────────────────────────────────────────────────────────
@@ -77,7 +84,6 @@ function CopyButton({ value, className = "" }: { value: string; className?: stri
 
 // ─── API Key card ──────────────────────────────────────────────────────────────
 function ApiKeyCard({ apiKey, onRevoke }: { apiKey: ApiKey; onRevoke: (id: string) => void }) {
-  const [showFull, setShowFull] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const relTime = (iso: string) => {
     const d = (Date.now() - new Date(iso).getTime()) / 1000;
@@ -86,7 +92,7 @@ function ApiKeyCard({ apiKey, onRevoke }: { apiKey: ApiKey; onRevoke: (id: strin
     return `${Math.round(d / 86400)}d ago`;
   };
 
-  const displayKey = `${apiKey.key_prefix}${"•".repeat(24)}${apiKey.last_four}`;
+  const displayKey = `${apiKey.key_prefix}${"•".repeat(20)}${apiKey.last_four}`;
   const isRevoked = apiKey.status === "revoked";
 
   return (
@@ -121,13 +127,10 @@ function ApiKeyCard({ apiKey, onRevoke }: { apiKey: ApiKey; onRevoke: (id: strin
       </div>
 
       {/* Key display */}
-      <div className="flex items-center gap-2 p-3 bg-gray-900 rounded-xl mb-3">
+      <div className="flex items-center gap-2 p-3 bg-gray-900 rounded-xl mb-3" title="Plaintext API keys are only shown once when created">
         <code className="flex-1 text-[12px] font-mono text-emerald-400 truncate">
-          {showFull ? `${apiKey.key_prefix}demo_key_${apiKey.last_four}_full_display` : displayKey}
+          {displayKey}
         </code>
-        <button onClick={() => setShowFull(o => !o)} className="text-gray-500 hover:text-gray-300 transition-colors p-1">
-          {showFull ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-        </button>
         <CopyButton value={displayKey} className="!text-gray-500 !hover:text-gray-300" />
       </div>
 
@@ -142,11 +145,12 @@ function ApiKeyCard({ apiKey, onRevoke }: { apiKey: ApiKey; onRevoke: (id: strin
 }
 
 // ─── Webhook card ──────────────────────────────────────────────────────────────
-function WebhookCard({ wh, onDelete, onToggle, onTest }: {
+function WebhookCard({ wh, onDelete, onToggle, onTest, onRotateSecret }: {
   wh: WebhookType;
   onDelete: (id: string) => void;
   onToggle: (id: string) => void;
   onTest: (id: string) => void;
+  onRotateSecret: (id: string) => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const relTime = (iso: string) => {
@@ -188,6 +192,9 @@ function WebhookCard({ wh, onDelete, onToggle, onTest }: {
                 <button onClick={() => { setMenuOpen(false); onToggle(wh.id); }} className="flex items-center gap-2 w-full px-3.5 py-2 text-[13px] text-[var(--color-text)] hover:bg-gray-50">
                   <RotateCcw className="w-3.5 h-3.5 text-gray-400" />{wh.status === "active" ? "Pause" : "Enable"}
                 </button>
+                <button onClick={() => { setMenuOpen(false); onRotateSecret(wh.id); }} className="flex items-center gap-2 w-full px-3.5 py-2 text-[13px] text-[var(--color-text)] hover:bg-gray-50">
+                  <Key className="w-3.5 h-3.5 text-gray-400" />Rotate Secret
+                </button>
                 <div className="border-t border-[var(--color-border)] my-1" />
                 <button onClick={() => { setMenuOpen(false); onDelete(wh.id); }} className="flex items-center gap-2 w-full px-3.5 py-2 text-[13px] text-red-600 hover:bg-red-50">
                   <Trash2 className="w-3.5 h-3.5" />Delete
@@ -219,33 +226,40 @@ function WebhookCard({ wh, onDelete, onToggle, onTest }: {
 }
 
 // ─── Create Key Modal ─────────────────────────────────────────────────────────
-function CreateKeyModal({ onClose, onCreated }: { onClose: () => void; onCreated: (k: ApiKey & { full_key?: string }) => void }) {
+function CreateKeyModal({ onClose, onCreated }: { onClose: () => void; onCreated: (k: ApiKey & { key?: string; full_key?: string }) => void }) {
   const [name, setName] = useState("");
-  const [selectedScopes, setSelectedScopes] = useState<string[]>(["certificates:read", "certificates:write"]);
+  const [selectedScopes, setSelectedScopes] = useState<string[]>(["certificates:read", "certificates:create"]);
   const [loading, setLoading] = useState(false);
-  const [created, setCreated] = useState<(ApiKey & { full_key?: string }) | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [created, setCreated] = useState<(ApiKey & { key?: string; full_key?: string }) | null>(null);
 
   const toggleScope = (s: string) => setSelectedScopes(p => p.includes(s) ? p.filter(x => x !== s) : [...p, s]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
+    setModalError(null);
     try {
-      const res = await api.developer.createApiKey({ name, scopes: selectedScopes });
-      setCreated(res);
-    } catch {
-      const mock: ApiKey & { full_key?: string } = {
-        id: `key-${Date.now()}`, name, key_prefix: "cf_live_", last_four: Math.random().toString(36).substring(2, 6),
-        scopes: selectedScopes, status: "active", created_at: new Date().toISOString(),
-        full_key: `cf_live_${Array.from({ length: 32 }, () => Math.random().toString(36)[2]).join("")}`,
-      };
-      setCreated(mock);
+      if (tokenStorage.isDemoMode()) {
+        const mock: ApiKey & { full_key?: string } = {
+          id: `key-${Date.now()}`, name, key_prefix: "cf_live_", last_four: Math.random().toString(36).substring(2, 6),
+          scopes: selectedScopes, status: "active", created_at: new Date().toISOString(),
+          full_key: `cf_demo_${Array.from({ length: 24 }, () => Math.random().toString(36)[2]).join("")}`,
+        };
+        setCreated(mock);
+      } else {
+        const res = await api.developer.createApiKey({ name, scopes: selectedScopes });
+        setCreated(res);
+      }
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : "Failed to create API key.");
     } finally {
       setLoading(false);
     }
   };
 
   if (created) {
+    const plaintextKey = created.key || created.full_key || "";
     return (
       <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
         <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md border border-[var(--color-border)] p-6">
@@ -257,8 +271,8 @@ function CreateKeyModal({ onClose, onCreated }: { onClose: () => void; onCreated
             <p className="text-[13px] text-[var(--color-text-secondary)] mt-1">Copy this key now — you won&apos;t be able to see it again.</p>
           </div>
           <div className="flex items-center gap-2 p-3 bg-gray-900 rounded-xl mb-4">
-            <code className="flex-1 text-[11px] font-mono text-emerald-400 break-all">{created.full_key}</code>
-            <CopyButton value={created.full_key || ""} className="!text-gray-500" />
+            <code className="flex-1 text-[11px] font-mono text-emerald-400 break-all">{plaintextKey}</code>
+            <CopyButton value={plaintextKey} className="!text-gray-500" />
           </div>
           <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-[12px] text-amber-700 flex items-start gap-2 mb-4">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
@@ -278,6 +292,11 @@ function CreateKeyModal({ onClose, onCreated }: { onClose: () => void; onCreated
           <button onClick={onClose} className="text-gray-400 hover:text-gray-700 p-1.5 rounded-lg hover:bg-gray-100 text-[20px] leading-none">×</button>
         </div>
         <form onSubmit={handleSubmit} className="px-6 py-5 space-y-4">
+          {modalError && (
+            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-[12px] text-red-700">
+              {modalError}
+            </div>
+          )}
           <div>
             <label className="block text-[12px] font-bold text-[var(--color-text)] mb-1.5">Key Name <span className="text-red-500">*</span></label>
             <input required value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Production API Key"
@@ -305,26 +324,55 @@ function CreateKeyModal({ onClose, onCreated }: { onClose: () => void; onCreated
 }
 
 // ─── Create Webhook Modal ──────────────────────────────────────────────────────
-function CreateWebhookModal({ onClose, onCreated }: { onClose: () => void; onCreated: (w: WebhookType) => void }) {
+function CreateWebhookModal({ onClose, onCreated }: { onClose: () => void; onCreated: (w: WebhookType & { secret?: string }) => void }) {
   const [form, setForm] = useState({ name: "", url: "" });
   const [selectedEvents, setSelectedEvents] = useState<string[]>(["certificate.issued"]);
   const [loading, setLoading] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [createdWh, setCreatedWh] = useState<(WebhookType & { secret?: string }) | null>(null);
 
   const toggleEvent = (e: string) => setSelectedEvents(p => p.includes(e) ? p.filter(x => x !== e) : [...p, e]);
 
   const handleSubmit = async (ev: React.FormEvent) => {
     ev.preventDefault();
     setLoading(true);
+    setModalError(null);
     try {
-      const res = await api.developer.createWebhook({ name: form.name, url: form.url, events: selectedEvents });
-      onCreated(res);
-    } catch {
-      onCreated({ id: `wh-${Date.now()}`, name: form.name, url: form.url, events: selectedEvents, status: "active", secret_prefix: "wh_", created_at: new Date().toISOString(), success_rate: 0 });
+      if (tokenStorage.isDemoMode()) {
+        const mock = { id: `wh-${Date.now()}`, name: form.name, url: form.url, events: selectedEvents, status: "active" as const, secret_prefix: "whsec_", created_at: new Date().toISOString(), success_rate: 0 };
+        onCreated(mock);
+        onClose();
+      } else {
+        const res = await api.developer.createWebhook({ name: form.name, url: form.url, events: selectedEvents });
+        onCreated(res);
+        if (res.secret) {
+          setCreatedWh(res);
+        } else {
+          onClose();
+        }
+      }
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : "Failed to create webhook.");
     } finally {
       setLoading(false);
-      onClose();
     }
   };
+
+  if (createdWh?.secret) {
+    return (
+      <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md border border-[var(--color-border)] p-6">
+          <h2 className="text-[17px] font-bold text-[var(--color-text)] mb-1">Webhook Signing Secret</h2>
+          <p className="text-[13px] text-[var(--color-text-secondary)] mb-4">Save this HMAC-SHA256 signing secret now — it will not be displayed again.</p>
+          <div className="flex items-center gap-2 p-3 bg-gray-900 rounded-xl mb-4">
+            <code className="flex-1 text-[11px] font-mono text-emerald-400 break-all">{createdWh.secret}</code>
+            <CopyButton value={createdWh.secret} className="!text-gray-500" />
+          </div>
+          <Button className="w-full justify-center" onClick={onClose}>Done</Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
@@ -334,6 +382,11 @@ function CreateWebhookModal({ onClose, onCreated }: { onClose: () => void; onCre
           <button onClick={onClose} className="text-gray-400 hover:text-gray-700 p-1.5 rounded-lg hover:bg-gray-100 text-[20px] leading-none">×</button>
         </div>
         <form onSubmit={handleSubmit} className="px-6 py-5 space-y-4">
+          {modalError && (
+            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-[12px] text-red-700">
+              {modalError}
+            </div>
+          )}
           {[
             { key: "name", label: "Webhook Name", placeholder: "e.g. Slack Notifications" },
             { key: "url", label: "Endpoint URL", placeholder: "https://your-server.com/webhook" },
@@ -367,7 +420,7 @@ function CreateWebhookModal({ onClose, onCreated }: { onClose: () => void; onCre
 
 // ─────────────────────────────────────────────────────────────────────────────
 type DevTab = "keys" | "webhooks" | "logs" | "docs";
-const BASE_URL = "https://api.certiflow.io/v1";
+const BASE_URL = `${API_BASE_URL || (typeof window !== "undefined" ? window.location.origin : "")}/api/v1`;
 
 const CODE_SAMPLES: Record<string, string> = {
   curl: `curl -X POST ${BASE_URL}/certificates \\
@@ -425,24 +478,89 @@ console.log(certificate.verificationUrl);`,
 export default function DeveloperPage() {
   const [tab, setTab] = useState<DevTab>("keys");
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [rotatedSecret, setRotatedSecret] = useState<string | null>(null);
   const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
   const [webhooks, setWebhooks] = useState<WebhookType[]>([]);
+  const [webhookLogs, setWebhookLogs] = useState<WebhookLog[]>([]);
+  const [usageSummary, setUsageSummary] = useState<{
+    period: string;
+    total_requests: number;
+    successful_2xx: number;
+    client_errors_4xx: number;
+    server_errors_5xx: number;
+    rate_limited_429: number;
+    average_latency_ms: number;
+    by_endpoint: Array<Record<string, any>>;
+  } | null>(null);
   const [showCreateKey, setShowCreateKey] = useState(false);
   const [showCreateWh, setShowCreateWh] = useState(false);
   const [codeLang, setCodeLang] = useState<"curl" | "python" | "node">("curl");
 
   const load = useCallback(async () => {
     setLoading(true);
-    try {
-      const [kRes, wRes] = await Promise.allSettled([
-        api.developer.listApiKeys(),
-        api.developer.listWebhooks(),
-      ]);
-      setApiKeys(kRes.status === "fulfilled" ? ((kRes.value as any)?.items || (Array.isArray(kRes.value) ? kRes.value : [])) : DEMO_KEYS);
-      setWebhooks(wRes.status === "fulfilled" ? ((wRes.value as any)?.items || (Array.isArray(wRes.value) ? wRes.value : [])) : DEMO_WEBHOOKS);
-    } catch {
+    setErrorMsg(null);
+    if (tokenStorage.isDemoMode()) {
       setApiKeys(DEMO_KEYS);
       setWebhooks(DEMO_WEBHOOKS);
+      setWebhookLogs([]);
+      setUsageSummary(null);
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const [kRes, wRes, uRes] = await Promise.allSettled([
+        api.developer.listApiKeys(),
+        api.developer.listWebhooks(),
+        api.developer.getApiUsage(),
+      ]);
+
+      const errParts: string[] = [];
+      if (kRes.status === "fulfilled") {
+        setApiKeys((kRes.value as any)?.items || (Array.isArray(kRes.value) ? kRes.value : []));
+      } else {
+        setApiKeys([]);
+        errParts.push("API keys");
+      }
+
+      let whList: WebhookType[] = [];
+      if (wRes.status === "fulfilled") {
+        whList = (wRes.value as any)?.items || (Array.isArray(wRes.value) ? wRes.value : []);
+        setWebhooks(whList);
+      } else {
+        setWebhooks([]);
+        errParts.push("webhooks");
+      }
+
+      if (uRes.status === "fulfilled") {
+        setUsageSummary(uRes.value);
+      } else {
+        setUsageSummary(null);
+      }
+
+      if (whList.length > 0) {
+        const logRes = await Promise.allSettled(
+          whList.slice(0, 5).map(w => api.developer.listWebhookLogs(w.id))
+        );
+        const merged = logRes
+          .filter((r): r is PromiseFulfilledResult<WebhookLog[]> => r.status === "fulfilled")
+          .flatMap(r => r.value)
+          .sort((a, b) => new Date(b.delivered_at || 0).getTime() - new Date(a.delivered_at || 0).getTime());
+        setWebhookLogs(merged);
+      } else {
+        setWebhookLogs([]);
+      }
+
+      if (errParts.length > 0) {
+        setErrorMsg(`Failed to load ${errParts.join(" and ")} from the server.`);
+      }
+    } catch (err) {
+      setApiKeys([]);
+      setWebhooks([]);
+      setWebhookLogs([]);
+      setErrorMsg(err instanceof Error ? err.message : "Failed to load developer settings.");
     } finally {
       setLoading(false);
     }
@@ -451,28 +569,78 @@ export default function DeveloperPage() {
   useEffect(() => { load(); }, [load]);
 
   const handleRevokeKey = async (id: string) => {
-    if (!confirm("Revoke this API key? This action cannot be undone.")) return;
-    try { await api.developer.revokeApiKey(id); } catch { /* demo */ }
-    setApiKeys(prev => prev.map(k => k.id === id ? { ...k, status: "revoked" as const } : k));
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      if (!tokenStorage.isDemoMode()) {
+        await api.developer.revokeApiKey(id);
+      }
+      setApiKeys(prev => prev.map(k => k.id === id ? { ...k, status: "revoked" as const } : k));
+      setStatusMsg("API key revoked.");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to revoke API key.");
+    }
   };
 
   const handleDeleteWh = async (id: string) => {
-    if (!confirm("Delete this webhook?")) return;
-    try { await api.developer.deleteWebhook(id); } catch { /* demo */ }
-    setWebhooks(prev => prev.filter(w => w.id !== id));
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      if (!tokenStorage.isDemoMode()) {
+        await api.developer.deleteWebhook(id);
+      }
+      setWebhooks(prev => prev.filter(w => w.id !== id));
+      setStatusMsg("Webhook endpoint deleted.");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to delete webhook.");
+    }
   };
 
   const handleToggleWh = async (id: string) => {
     const wh = webhooks.find(w => w.id === id);
     if (!wh) return;
+    setErrorMsg(null);
     const newStatus = wh.status === "active" ? "inactive" : "active";
-    try { await api.developer.updateWebhook(id, { status: newStatus }); } catch { /* demo */ }
-    setWebhooks(prev => prev.map(w => w.id === id ? { ...w, status: newStatus as "active" | "inactive" } : w));
+    try {
+      if (!tokenStorage.isDemoMode()) {
+        await api.developer.updateWebhook(id, { status: newStatus });
+      }
+      setWebhooks(prev => prev.map(w => w.id === id ? { ...w, status: newStatus as "active" | "inactive" } : w));
+      setStatusMsg(`Webhook ${newStatus === "active" ? "enabled" : "paused"}.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to update webhook status.");
+    }
   };
 
   const handleTestWh = async (id: string) => {
-    try { await api.developer.testWebhook(id); } catch { /* demo */ }
-    alert("Test event sent! Check your endpoint logs.");
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      if (tokenStorage.isDemoMode()) {
+        setStatusMsg("Simulated test webhook delivery completed.");
+        return;
+      }
+      const res = await api.developer.testWebhook(id);
+      setStatusMsg(res.message || `Test delivery finished${res.http_status ? ` (HTTP ${res.http_status})` : ""}.`);
+      await load();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Test webhook delivery failed.");
+    }
+  };
+
+  const handleRotateSecret = async (id: string) => {
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      if (tokenStorage.isDemoMode()) return;
+      const res = await api.developer.rotateWebhookSecret(id);
+      if (res.secret) {
+        setRotatedSecret(res.secret);
+        setStatusMsg("Webhook signing secret rotated.");
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to rotate webhook signing secret.");
+    }
   };
 
   const TAB_DEFS: { id: DevTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -486,7 +654,7 @@ const BASE_DEV_LOG_TIME = new Date("2026-09-29T12:00:00.000Z").getTime();
 const STATIC_DEMO_LOGS = Array.from({ length: 10 }, (_, i) => ({
   id: `log-${i}`,
   method: ["POST", "GET", "POST", "DELETE", "GET"][i % 5],
-  path: ["/v1/certificates", "/v1/certificates/cert-123", "/v1/issuance-jobs", "/v1/certificates/cert-456", "/v1/templates"][i % 5],
+  path: ["/api/v1/certificates", "/api/v1/certificates/cert-123", "/api/v1/issuance-jobs", "/api/v1/certificates/cert-456", "/api/v1/templates"][i % 5],
   status: [201, 200, 202, 200, 200][i % 5],
   latency: [124, 88, 210, 95, 142, 115, 92, 180, 89, 134][i],
   key_prefix: "cf_live_••••7j2k",
@@ -516,6 +684,31 @@ const STATIC_DEMO_LOGS = Array.from({ length: 10 }, (_, i) => ({
           {tab === "webhooks" && <Button size="sm" onClick={() => setShowCreateWh(true)}><Plus className="w-4 h-4 mr-1.5" />New Webhook</Button>}
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-[13px] text-red-700">
+          <span>{errorMsg}</span>
+          <button onClick={() => setErrorMsg(null)} className="text-[12px] font-semibold hover:underline">Dismiss</button>
+        </div>
+      )}
+      {statusMsg && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-[13px] text-emerald-700">
+          <span>{statusMsg}</span>
+          <button onClick={() => setStatusMsg(null)} className="text-[12px] font-semibold hover:underline">Dismiss</button>
+        </div>
+      )}
+      {rotatedSecret && (
+        <div className="px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-[12px] text-amber-800 space-y-1.5">
+          <div className="flex items-center justify-between">
+            <span className="font-bold">New Webhook Signing Secret (save now — shown once)</span>
+            <button onClick={() => setRotatedSecret(null)} className="font-semibold hover:underline">Hide</button>
+          </div>
+          <div className="flex items-center gap-2 bg-gray-900 rounded-lg px-3 py-2">
+            <code className="flex-1 font-mono text-emerald-400 break-all">{rotatedSecret}</code>
+            <CopyButton value={rotatedSecret} className="!text-gray-400" />
+          </div>
+        </div>
+      )}
 
       {/* Base URL */}
       <div className="flex items-center gap-3 bg-gray-900 px-4 py-3 rounded-xl text-[12px]">
@@ -554,7 +747,7 @@ const STATIC_DEMO_LOGS = Array.from({ length: 10 }, (_, i) => ({
       {tab === "webhooks" && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {loading ? [1, 2].map(i => <div key={i} className="bg-white rounded-2xl border border-[var(--color-border)] p-5"><Skeleton className="h-28" /></div>) :
-            webhooks.map(w => <WebhookCard key={w.id} wh={w} onDelete={handleDeleteWh} onToggle={handleToggleWh} onTest={handleTestWh} />)}
+            webhooks.map(w => <WebhookCard key={w.id} wh={w} onDelete={handleDeleteWh} onToggle={handleToggleWh} onTest={handleTestWh} onRotateSecret={handleRotateSecret} />)}
           <button onClick={() => setShowCreateWh(true)}
             className="bg-white rounded-2xl border-2 border-dashed border-[var(--color-border)] hover:border-blue-400 hover:bg-blue-50/20 transition-all group flex flex-col items-center justify-center gap-3 py-12 min-h-[140px]">
             <div className="w-10 h-10 rounded-xl border-2 border-dashed border-gray-200 group-hover:border-blue-400 flex items-center justify-center transition-colors">
@@ -567,27 +760,78 @@ const STATIC_DEMO_LOGS = Array.from({ length: 10 }, (_, i) => ({
 
       {/* ── Logs tab ─────────────────────────────────────────────────── */}
       {tab === "logs" && (
-        <div className="bg-white rounded-2xl border border-[var(--color-border)] shadow-xs overflow-hidden">
-          <div className="px-5 py-3 border-b border-[var(--color-border)] grid grid-cols-12 gap-3 text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-tertiary)] bg-gray-50">
-            <span className="col-span-1">Method</span>
-            <span className="col-span-4">Path</span>
-            <span className="col-span-1 text-center">Status</span>
-            <span className="col-span-2 text-right">Latency</span>
-            <span className="col-span-2">Key</span>
-            <span className="col-span-2 text-right">Time</span>
-          </div>
-          <div className="divide-y divide-[var(--color-border)]">
-            {STATIC_DEMO_LOGS.map(log => (
-              <div key={log.id} className="px-5 py-3 grid grid-cols-12 gap-3 items-center hover:bg-gray-50/50 transition-colors font-mono text-[12px]">
-                <span className={`col-span-1 font-bold text-[11px] ${log.method === "POST" ? "text-blue-600" : log.method === "DELETE" ? "text-red-600" : "text-emerald-600"}`}>{log.method}</span>
-                <span className="col-span-4 text-[var(--color-text)] truncate">{log.path}</span>
-                <span className={`col-span-1 text-center font-bold ${log.status < 300 ? "text-emerald-600" : "text-red-600"}`}>{log.status}</span>
-                <span className="col-span-2 text-right text-[var(--color-text-secondary)]">{log.latency}ms</span>
-                <span className="col-span-2 text-[var(--color-text-tertiary)] text-[11px] truncate">{log.key_prefix}</span>
-                <span className="col-span-2 text-right text-[var(--color-text-tertiary)] text-[11px]" suppressHydrationWarning>{relTime(log.at)}</span>
+        <div className="space-y-5">
+          {tokenStorage.isDemoMode() ? (
+            <div className="bg-white rounded-2xl border border-[var(--color-border)] shadow-xs overflow-hidden">
+              <div className="px-5 py-3 border-b border-[var(--color-border)] grid grid-cols-12 gap-3 text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-tertiary)] bg-gray-50">
+                <span className="col-span-1">Method</span>
+                <span className="col-span-4">Path</span>
+                <span className="col-span-1 text-center">Status</span>
+                <span className="col-span-2 text-right">Latency</span>
+                <span className="col-span-2">Key</span>
+                <span className="col-span-2 text-right">Time</span>
               </div>
-            ))}
-          </div>
+              <div className="divide-y divide-[var(--color-border)]">
+                {STATIC_DEMO_LOGS.map(log => (
+                  <div key={log.id} className="px-5 py-3 grid grid-cols-12 gap-3 items-center hover:bg-gray-50/50 transition-colors font-mono text-[12px]">
+                    <span className={`col-span-1 font-bold text-[11px] ${log.method === "POST" ? "text-blue-600" : log.method === "DELETE" ? "text-red-600" : "text-emerald-600"}`}>{log.method}</span>
+                    <span className="col-span-4 text-[var(--color-text)] truncate">{log.path}</span>
+                    <span className={`col-span-1 text-center font-bold ${log.status < 300 ? "text-emerald-600" : "text-red-600"}`}>{log.status}</span>
+                    <span className="col-span-2 text-right text-[var(--color-text-secondary)]">{log.latency}ms</span>
+                    <span className="col-span-2 text-[var(--color-text-tertiary)] text-[11px] truncate">{log.key_prefix}</span>
+                    <span className="col-span-2 text-right text-[var(--color-text-tertiary)] text-[11px]" suppressHydrationWarning>{relTime(log.at)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="bg-white rounded-2xl border border-[var(--color-border)] p-4">
+                  <p className="text-[11px] font-bold uppercase text-[var(--color-text-tertiary)]">Total Requests</p>
+                  <p className="text-[22px] font-bold text-[var(--color-text)] mt-1">{usageSummary?.total_requests ?? 0}</p>
+                </div>
+                <div className="bg-white rounded-2xl border border-[var(--color-border)] p-4">
+                  <p className="text-[11px] font-bold uppercase text-[var(--color-text-tertiary)]">2xx Success</p>
+                  <p className="text-[22px] font-bold text-emerald-600 mt-1">{usageSummary?.successful_2xx ?? 0}</p>
+                </div>
+                <div className="bg-white rounded-2xl border border-[var(--color-border)] p-4">
+                  <p className="text-[11px] font-bold uppercase text-[var(--color-text-tertiary)]">4xx / 5xx Errors</p>
+                  <p className="text-[22px] font-bold text-amber-600 mt-1">{(usageSummary?.client_errors_4xx ?? 0) + (usageSummary?.server_errors_5xx ?? 0)}</p>
+                </div>
+                <div className="bg-white rounded-2xl border border-[var(--color-border)] p-4">
+                  <p className="text-[11px] font-bold uppercase text-[var(--color-text-tertiary)]">Avg Latency</p>
+                  <p className="text-[22px] font-bold text-[var(--color-text)] mt-1">{Math.round(usageSummary?.average_latency_ms ?? 0)} ms</p>
+                </div>
+              </div>
+
+              <div className="bg-white rounded-2xl border border-[var(--color-border)] shadow-xs overflow-hidden">
+                <div className="px-5 py-3 border-b border-[var(--color-border)] flex items-center justify-between bg-gray-50">
+                  <span className="text-[12px] font-bold text-[var(--color-text)]">Recent Webhook Deliveries</span>
+                  <span className="text-[11px] text-[var(--color-text-tertiary)]">{webhookLogs.length} events</span>
+                </div>
+                {webhookLogs.length === 0 ? (
+                  <div className="px-5 py-12 text-center text-[13px] text-[var(--color-text-secondary)]">
+                    No webhook deliveries recorded yet. Trigger a test event or emit certificates to view live delivery telemetry.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-[var(--color-border)]">
+                    {webhookLogs.map(log => (
+                      <div key={log.id} className="px-5 py-3 grid grid-cols-12 gap-3 items-center font-mono text-[12px]">
+                        <span className="col-span-4 text-[var(--color-text)] truncate">{log.event}</span>
+                        <span className={`col-span-2 font-bold ${log.success ? "text-emerald-600" : "text-red-600"}`}>
+                          {log.status_code ?? (log.success ? "OK" : "ERR")}
+                        </span>
+                        <span className="col-span-2 text-right text-[var(--color-text-secondary)]">{log.duration_ms ? `${log.duration_ms}ms` : "—"}</span>
+                        <span className="col-span-2 text-center text-[var(--color-text-tertiary)]">Attempt {log.attempts}</span>
+                        <span className="col-span-2 text-right text-[var(--color-text-tertiary)] text-[11px]" suppressHydrationWarning>{log.delivered_at ? relTime(log.delivered_at) : "—"}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
         </div>
       )}
 

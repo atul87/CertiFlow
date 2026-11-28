@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { BarChart3, RefreshCw } from "lucide-react";
 import { TimeSeriesPoint } from "@/types";
+import { tokenStorage } from "@/lib/api-client";
 
 interface CertificateTrendProps {
   data?: TimeSeriesPoint[];
@@ -26,15 +27,19 @@ export function CertificateTrend({
     onRangeChange?.(r);
   };
 
-  const chartData = data && data.length > 0 ? data : [
-    { date: "Day 1", value: 120 },
-    { date: "Day 5", value: 340 },
-    { date: "Day 10", value: 890 },
-    { date: "Day 15", value: 650 },
-    { date: "Day 20", value: 1420 },
-    { date: "Day 25", value: 980 },
-    { date: "Day 30", value: 2150 },
-  ];
+  const chartData = data && data.length > 0
+    ? data
+    : tokenStorage.isDemoMode()
+    ? [
+        { date: "Day 1", value: 120 },
+        { date: "Day 5", value: 340 },
+        { date: "Day 10", value: 890 },
+        { date: "Day 15", value: 650 },
+        { date: "Day 20", value: 1420 },
+        { date: "Day 25", value: 980 },
+        { date: "Day 30", value: 2150 },
+      ]
+    : [];
 
   const maxValue = Math.max(...chartData.map((d) => d.value), 100);
 

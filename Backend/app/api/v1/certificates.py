@@ -69,12 +69,13 @@ async def preview_certificate(
     request: Request,
     context: Dict[str, Any] = Depends(get_current_user_and_org),
 ):
-    user = context["user"]
-    org_id = context["organization"]["id"]
+    user = context.get("user") or {}
+    user_id = context.get("user_id") or user.get("id", "")
+    org_id = context.get("org_id") or context["organization"]["id"]
     result = await CertificateService.preview(
         request=data,
         org_id=org_id,
-        user_id=user["id"],
+        user_id=user_id,
     )
     return APIResponse.ok(result)
 
@@ -171,7 +172,7 @@ async def get_certificate(
     cert_id: str,
     context: Dict[str, Any] = Depends(get_current_user_and_org),
 ):
-    org_id = context["organization"]["id"]
+    org_id = context.get("org_id") or context["organization"]["id"]
     cert = await CertificateService.get_certificate(cert_id=cert_id, org_id=org_id)
     return APIResponse.ok(cert)
 
@@ -189,12 +190,13 @@ async def download_pdf(
     cert_id: str,
     context: Dict[str, Any] = Depends(get_current_user_and_org),
 ):
-    org_id = context["organization"]["id"]
+    org_id = context.get("org_id") or context["organization"]["id"]
     pdf_bytes, filename = await CertificateService.get_pdf_bytes(cert_id=cert_id, org_id=org_id)
+    safe_filename = filename.replace('"', "")
     return StreamingResponse(
         io.BytesIO(pdf_bytes),
         media_type="application/pdf",
-        headers={"Content-Disposition": f"attachment; filename={filename}"},
+        headers={"Content-Disposition": f'attachment; filename="{safe_filename}"'},
     )
 
 
@@ -211,12 +213,12 @@ async def download_preview(
     cert_id: str,
     context: Dict[str, Any] = Depends(get_current_user_and_org),
 ):
-    org_id = context["organization"]["id"]
+    org_id = context.get("org_id") or context["organization"]["id"]
     preview_bytes = await CertificateService.get_preview_bytes(cert_id=cert_id, org_id=org_id)
     return StreamingResponse(
         io.BytesIO(preview_bytes),
         media_type="image/png",
-        headers={"Content-Disposition": f"inline; filename=preview_{cert_id}.png"},
+        headers={"Content-Disposition": f'inline; filename="preview_{cert_id}.png"'},
     )
 
 from app.services.verification_service import VerificationService

@@ -16,7 +16,6 @@ import io
 import logging
 import time
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, Optional
 
 from app.core.config import settings
@@ -67,7 +66,7 @@ async def prefetch_template_assets(version_doc: dict, org_id: str) -> dict[str, 
         try:
             asset = await AssetRepository.get_by_id(aid)
             if asset and asset.get("storage_key"):
-                b = StorageService.read_file(asset["storage_key"])
+                b = await StorageService.read_bytes(asset["storage_key"])
                 if b:
                     cache[aid] = b
         except Exception as exc:
@@ -88,14 +87,6 @@ def _make_asset_loader(org_id: str, preloaded_assets: Optional[dict[str, bytes]]
         str_id = str(asset_id)
         if str_id in cache:
             return cache[str_id]
-        # Direct storage read fallback if asset_id is a storage key or path
-        try:
-            data = StorageService.read_file(str_id)
-            if data:
-                cache[str_id] = data
-                return data
-        except Exception:
-            pass
         return None
 
     return loader
@@ -147,7 +138,7 @@ def _validate_required_fields(
             )
 
 
-def _save_certificate_files(
+async def _save_certificate_files(
     org_id: str,
     cert_id: str,
     pdf_bytes: bytes,
@@ -158,16 +149,11 @@ def _save_certificate_files(
     Returns (pdf_key, preview_key).
     """
     year = datetime.now(timezone.utc).year
-    base_dir = Path(StorageService.get_base_dir()) / "certificates" / org_id / str(year) / cert_id
-    base_dir.mkdir(parents=True, exist_ok=True)
-
-    pdf_path = base_dir / "certificate.pdf"
-    pdf_path.write_bytes(pdf_bytes)
-    pdf_key = str((Path("certificates") / org_id / str(year) / cert_id / "certificate.pdf").as_posix())
-
-    preview_path = base_dir / "preview.png"
-    preview_path.write_bytes(preview_bytes)
-    preview_key = str((Path("certificates") / org_id / str(year) / cert_id / "preview.png").as_posix())
+    prefix = f"certificates/{org_id}/{year}/{cert_id}"
+    pdf_key = f"{prefix}/certificate.pdf"
+    preview_key = f"{prefix}/preview.png"
+    await StorageService.save_bytes(pdf_key, pdf_bytes, content_type="application/pdf")
+    await StorageService.save_bytes(preview_key, preview_bytes, content_type="image/png")
 
     return pdf_key, preview_key
 
@@ -431,7 +417,7 @@ class CertificateService:
             pdf_sha256 = HashService.sha256(pdf_bytes)
 
             # 12. Store files — P3.43
-            pdf_key, preview_key = _save_certificate_files(
+            pdf_key, preview_key = await _save_certificate_files(
                 org_id=org_id,
                 cert_id=cert_id,
                 pdf_bytes=pdf_bytes,
@@ -598,7 +584,7 @@ class CertificateService:
         pdf_key = doc.get("file", {}).get("pdf_key")
         if not pdf_key:
             raise NotFoundError(message="Certificate PDF not found", code="PDF_NOT_FOUND")
-        pdf_bytes = StorageService.read_file(pdf_key)
+        pdf_bytes = await StorageService.read_bytes(pdf_key)
         if not pdf_bytes:
             raise NotFoundError(message="Certificate file not found on storage", code="PDF_NOT_FOUND")
         cert_number = doc.get("certificate_number", cert_id)
@@ -613,7 +599,7 @@ class CertificateService:
         preview_key = doc.get("file", {}).get("preview_key")
         if not preview_key:
             raise NotFoundError(message="Preview not found", code="PREVIEW_NOT_FOUND")
-        preview_bytes = StorageService.read_file(preview_key)
+        preview_bytes = await StorageService.read_bytes(preview_key)
         if not preview_bytes:
             raise NotFoundError(message="Preview file not found on storage", code="PREVIEW_NOT_FOUND")
         return preview_bytes

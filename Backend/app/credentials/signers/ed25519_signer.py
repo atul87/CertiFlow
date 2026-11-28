@@ -82,15 +82,9 @@ class Ed25519Signer:
 
     @classmethod
     def _get_fernet(cls) -> Fernet:
-        # Use settings.ENCRYPTION_KEY (or fallback to derived 32-byte key)
-        raw_key = getattr(settings, "ENCRYPTION_KEY", None)
-        if not raw_key:
-            # Fallback for dev/test: derive from JWT_SECRET_KEY
-            h = base64.urlsafe_b64encode(settings.JWT_SECRET_KEY.encode("utf-8")[:32].ljust(32, b"0"))
-            return Fernet(h)
-        if isinstance(raw_key, str):
-            raw_key = raw_key.encode("utf-8")
-        return Fernet(raw_key)
+        from app.core.crypto import get_fernet
+
+        return get_fernet()
 
     @classmethod
     def _encrypt_private_key(cls, private_pem: str) -> str:

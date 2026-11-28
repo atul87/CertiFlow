@@ -4,13 +4,17 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+        NEXT_PUBLIC_ALLOW_DEMO_AUTH: ${NEXT_PUBLIC_ALLOW_DEMO_AUTH:-false}
     container_name: certiflow-frontend
     restart: unless-stopped
     ports:
       - "3000:3000"
     environment:
-      - NEXT_PUBLIC_API_URL=http://localhost:8000
-      - NEXT_PUBLIC_APP_URL=http://localhost:3000
+      - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+      - NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
       - NODE_ENV=production
     depends_on:
       api:
@@ -39,12 +43,14 @@ services:
       - JWT_ALGORITHM=HS256
       - ACCESS_TOKEN_EXPIRE_MINUTES=30
       - REFRESH_TOKEN_EXPIRE_DAYS=30
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY:-}
       - CORS_ORIGINS=["http://localhost:3000","http://127.0.0.1:3000"]
+      - STORAGE_TYPE=local
+      - STORAGE_DIR=/app/storage
       - EMAIL_PROVIDER=smtp
       - SMTP_HOST=mailhog
       - SMTP_PORT=1025
-      - STORAGE_DIR=/app/storage
-      - ALLOW_DEMO_AUTH=true
+      - ALLOW_DEMO_AUTH=${ALLOW_DEMO_AUTH:-false}
     depends_on:
       mongodb:
         condition: service_healthy
@@ -76,9 +82,11 @@ services:
       - MONGODB_DATABASE=certificate_platform
       - REDIS_URL=redis://redis:6379
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:-certiflow-local-dev-jwt-secret-key-must-be-long-and-secure-32chars}
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY:-}
       - EMAIL_PROVIDER=smtp
       - SMTP_HOST=mailhog
       - SMTP_PORT=1025
+      - STORAGE_TYPE=local
       - STORAGE_DIR=/app/storage
     depends_on:
       mongodb:

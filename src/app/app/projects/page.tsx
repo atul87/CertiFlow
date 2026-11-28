@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { api } from "@/lib/api-client";
+import { api, tokenStorage } from "@/lib/api-client";
 import {
   Award,
   Plus,
@@ -36,74 +36,55 @@ export default function ProjectsDirectoryPage() {
   const [includeDemoData, setIncludeDemoData] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
 
-  const [projectsList, setProjectsList] = useState<any[]>([
-    {
-      id: "proj-ai-2026",
-      name: "AI Workshop 2026",
-      description: "Annual artificial intelligence practical summit certification",
-      count: 500,
-      status: "Ready for Generation",
-      template: "Academic Honors Landscape (A4)",
-      updated: "Just now",
-      verified: 498,
-    },
-    {
-      id: "proj-hack-2026",
-      name: "Global Hackathon 2026",
-      description: "Worldwide student developer hackathon prize winners and attendees",
-      count: 620,
-      status: "Completed",
-      template: "Modern Tech Gradient",
-      updated: "Yesterday",
-      verified: 612,
-    },
-    {
-      id: "proj-py-bootcamp",
-      name: "Python Mastery Bootcamp",
-      description: "12-week comprehensive Python & data structures cohort",
-      count: 110,
-      status: "Draft",
-      template: "Executive Minimalist",
-      updated: "3 days ago",
-      verified: 0,
-    },
-    {
-      id: "proj-leadership",
-      name: "Executive Leadership Summit",
-      description: "Senior management leadership credentials",
-      count: 85,
-      status: "Completed",
-      template: "Prestige Roman Honors",
-      updated: "1 week ago",
-      verified: 85,
-    },
-  ]);
+  const [projectsList, setProjectsList] = useState<any[]>(() =>
+    tokenStorage.isDemoMode()
+      ? [
+          {
+            id: "proj-ai-2026",
+            name: "AI Workshop 2026",
+            description: "Annual artificial intelligence practical summit certification",
+            count: 500,
+            status: "Ready for Generation",
+            template: "Academic Honors Landscape (A4)",
+            updated: "Just now",
+            verified: 498,
+          },
+          {
+            id: "proj-hack-2026",
+            name: "Global Hackathon 2026",
+            description: "Worldwide student developer hackathon prize winners and attendees",
+            count: 620,
+            status: "Completed",
+            template: "Modern Tech Gradient",
+            updated: "Yesterday",
+            verified: 612,
+          },
+        ]
+      : []
+  );
 
   useEffect(() => {
     let isMounted = true;
     async function loadTemplates() {
+      if (tokenStorage.isDemoMode()) return;
       try {
         const res = await api.templates.list();
         const items = (res as any)?.items || (res as any)?.data || (Array.isArray(res) ? res : []);
-        if (isMounted && items.length > 0) {
+        if (isMounted) {
           const mapped = items.map((t: any) => ({
             id: t.id,
             name: t.name,
-            description: t.description || "Production certificate template",
+            description: t.description || "Certificate project template",
             count: t.certificate_count || 0,
             status: t.current_version_id ? "Active Template" : "Draft",
             template: "Canvas Vector Layout",
             updated: t.updated_at ? new Date(t.updated_at).toLocaleDateString() : "Recent",
             verified: 0,
           }));
-          setProjectsList((prev) => {
-            const ids = new Set(mapped.map((m: any) => m.id));
-            const filteredPrev = prev.filter((p: any) => !ids.has(p.id));
-            return [...mapped, ...filteredPrev];
-          });
+          setProjectsList(mapped);
         }
       } catch {
-        // Retain fallback data
+        if (isMounted) setProjectsList([]);
       }
     }
     loadTemplates();
@@ -115,8 +96,7 @@ export default function ProjectsDirectoryPage() {
     if (!newProjectName.trim()) return;
 
     setIsCreating(true);
-    let createdId = `proj-${Date.now()}`;
-
+    let createdId = "";
     try {
       const created = await api.templates.create({
         name: newProjectName.trim(),
@@ -126,7 +106,14 @@ export default function ProjectsDirectoryPage() {
         createdId = created.id;
       }
     } catch {
-      // Fallback
+      if (tokenStorage.isDemoMode()) {
+        createdId = `proj-${Date.now()}`;
+      }
+    }
+
+    if (!createdId) {
+      setIsCreating(false);
+      return;
     }
 
     const newProj = {

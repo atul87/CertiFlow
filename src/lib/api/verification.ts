@@ -1,4 +1,4 @@
-import { apiRequest } from "./client";
+import { API_BASE_URL, apiRequest } from "./client";
 import { VerificationResult } from "@/types";
 
 export const verificationApi = {
@@ -12,13 +12,16 @@ export const verificationApi = {
     }),
 
   verifyPublic: (code: string) =>
-    apiRequest<VerificationResult>(`/api/v1/public/verify/${code}`),
+    apiRequest<VerificationResult>(`/api/v1/public/verify/${encodeURIComponent(code)}`),
 
   verifyCode: (code: string) =>
-    apiRequest<VerificationResult>(`/api/v1/public/verify/${code}`),
+    apiRequest<VerificationResult>(`/api/v1/public/verify/${encodeURIComponent(code)}`),
+
+  getPublicDownloadUrl: (code: string) =>
+    `${API_BASE_URL}/api/v1/public/certificates/${encodeURIComponent(code)}/download`,
 
   getVC: (id: string) =>
-    apiRequest<any>(`/api/v1/public/credentials/${id}`),
+    apiRequest<any>(`/api/v1/public/credentials/${encodeURIComponent(id)}`),
 
   verifyFile: (file: File) => {
     const formData = new FormData();

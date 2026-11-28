@@ -221,10 +221,11 @@ export function useCreateCredential() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (payload: {
-      recipient_name: string;
+      recipient_name?: string;
       recipient_email?: string;
-      achievement_id: string;
-      certificate_id?: string;
+      achievement_id?: string;
+      certificate_id: string;
+      expires_at?: string;
     }) => api.credentials.create(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.credentials.all });

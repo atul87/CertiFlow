@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from typing import Optional, Dict, Any
 from bson import ObjectId
 from app.core.config import settings
+from app.core.crypto import encrypt_secret
 from app.core.database import DatabaseManager
 from app.repositories.user_repository import serialize_doc
 
@@ -40,8 +41,12 @@ class EmailSettingsRepository:
 
         now = datetime.now(timezone.utc)
         updates["updated_at"] = now
-        # Clean None values if desired, or keep them
+        # Clean None values and encrypt sensitive provider credentials at rest
         set_data = {k: v for k, v in updates.items() if v is not None}
+        for secret_field in ("smtp_password", "api_key"):
+            raw_val = set_data.get(secret_field)
+            if isinstance(raw_val, str) and raw_val and not raw_val.startswith("enc:"):
+                set_data[secret_field] = f"enc:{encrypt_secret(raw_val)}"
         set_data["updated_at"] = now
 
         doc = await cls._collection().find_one_and_update(

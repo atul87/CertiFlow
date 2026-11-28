@@ -68,7 +68,7 @@ async def test_prefetch_template_assets_extracts_and_loads():
 
     with patch("app.repositories.asset_repository.AssetRepository.get_by_id", new_callable=AsyncMock) as mock_get_asset:
         mock_get_asset.side_effect = lambda aid: mock_db_assets.get(aid)
-        with patch("app.services.storage_service.StorageService.read_file") as mock_read_file:
+        with patch("app.services.storage_service.StorageService.read_bytes", new_callable=AsyncMock) as mock_read_file:
             mock_read_file.side_effect = lambda key: mock_file_bytes.get(key)
             loaded = await prefetch_template_assets(version_doc, "org_test")
 
@@ -166,6 +166,9 @@ def test_production_validator_rejects_insecure_defaults():
             DEBUG=False
         )
 
+    from cryptography.fernet import Fernet
+    valid_fernet = Fernet.generate_key().decode("utf-8")
+
     # Test DEBUG=True rejection in production
     with pytest.raises(ValueError, match="DEBUG cannot be True in production"):
         Settings(
@@ -173,6 +176,7 @@ def test_production_validator_rejects_insecure_defaults():
             JWT_SECRET_KEY="a-very-secure-random-jwt-secret-key-for-prod-9999",
             SIGNED_URL_SECRET="a-very-long-production-signed-url-secret-32ch",
             WEBHOOK_SIGNING_SECRET="a-very-long-production-webhook-secret-32ch",
+            ENCRYPTION_KEY=valid_fernet,
             DEBUG=True
         )
 
@@ -180,11 +184,13 @@ def test_production_validator_rejects_insecure_defaults():
 @pytest.mark.no_db
 def test_production_validator_passes_with_strong_secrets():
     """Settings must initialize cleanly in production when strong unique secrets are supplied."""
+    from cryptography.fernet import Fernet
     prod_settings = Settings(
         APP_ENV="production",
         JWT_SECRET_KEY="a-very-secure-random-jwt-secret-key-for-prod-9999",
         SIGNED_URL_SECRET="a-very-long-production-signed-url-secret-32ch",
         WEBHOOK_SIGNING_SECRET="a-very-long-production-webhook-secret-32ch",
+        ENCRYPTION_KEY=Fernet.generate_key().decode("utf-8"),
         DEBUG=False
     )
     assert prod_settings.APP_ENV == "production"

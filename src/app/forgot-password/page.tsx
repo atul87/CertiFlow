@@ -24,8 +24,7 @@ export default function ForgotPasswordPage() {
       if (err instanceof ApiError) {
         setErrorMessage(err.message || "Failed to process password reset request.");
       } else {
-        // Fallback demo behavior
-        setSubmitted(true);
+        setErrorMessage("Unable to reach authentication server. Please try again.");
       }
     } finally {
       setIsSubmitting(false);

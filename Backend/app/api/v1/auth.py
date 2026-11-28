@@ -1,14 +1,16 @@
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 from fastapi import APIRouter, Depends, Request, Response, status
+import jwt
 from app.api.deps import (
     get_current_user_and_org,
     get_client_ip,
     get_client_user_agent
 )
 from app.core.config import settings
-from app.core.exceptions import UnauthorizedError, ForbiddenError
+from app.core.exceptions import UnauthorizedError, ForbiddenError, RateLimitError
 from app.schemas.common import APIResponse
 from app.security.csrf import generate_csrf_token
+from app.services.rate_limiter import RateLimiter as APIRateLimiter
 from app.schemas.auth import (
     TokenResponse,
     RefreshTokenRequest,
@@ -16,7 +18,9 @@ from app.schemas.auth import (
     ForgotPasswordRequest,
     ForgotPasswordResponse,
     ResetPasswordRequest,
-    ResetPasswordResponse
+    ResetPasswordResponse,
+    UpdateProfileRequest,
+    ChangePasswordRequest,
 )
 from app.schemas.user import (
     UserRegisterRequest,
@@ -98,6 +102,17 @@ async def register(
 ):
     ip = get_client_ip(request)
     ua = get_client_user_agent(request)
+    if settings.APP_ENV != "test":
+        allowed, _, _, retry_after = await APIRateLimiter.check_rate_limit(
+            identifier=f"register:{ip or 'unknown'}",
+            limit_per_minute=20,
+        )
+        if not allowed:
+            raise RateLimitError(
+                message="Too many registration attempts. Please try again later.",
+                code="REGISTER_RATE_LIMIT_EXCEEDED",
+                retry_after=retry_after or 60,
+            )
     token_response = await AuthService.register(data, ip_address=ip, user_agent=ua)
     _set_auth_cookies(response, token_response.access_token, token_response.refresh_token)
     return APIResponse.ok(token_response)
@@ -179,20 +194,31 @@ async def logout(
     request: Request,
     response: Response,
     data: Optional[RefreshTokenRequest] = None,
-    context: Optional[Dict[str, Any]] = Depends(get_current_user_and_org)
 ):
     ip = get_client_ip(request)
     ua = get_client_user_agent(request)
-    user_id = context.get("user_id") if context else None
     token = (data.refresh_token if data else None) or request.cookies.get(settings.COOKIE_REFRESH_NAME)
 
-    # Extract access token from Bearer header or HttpOnly cookie for JTI revocation — P12.10 / P13.1
+    # Extract access token from Bearer header or HttpOnly cookie for best-effort revocation even when expired
     raw_access_token = None
+    user_id = None
     auth_header = request.headers.get("Authorization") or request.headers.get("authorization")
     if auth_header and auth_header.startswith("Bearer "):
         raw_access_token = auth_header[7:].strip()
     elif request.cookies.get(settings.COOKIE_ACCESS_NAME):
         raw_access_token = request.cookies.get(settings.COOKIE_ACCESS_NAME)
+
+    if raw_access_token:
+        try:
+            payload = jwt.decode(
+                raw_access_token,
+                settings.JWT_SECRET_KEY,
+                algorithms=[settings.JWT_ALGORITHM],
+                options={"verify_exp": False},
+            )
+            user_id = payload.get("sub")
+        except Exception:
+            pass
 
     await AuthService.logout(
         raw_refresh_token=token,
@@ -219,6 +245,93 @@ async def get_current_profile(
         org_id=context.get("org_id")
     )
     return APIResponse.ok(profile)
+
+
+@router.patch(
+    "/me",
+    response_model=APIResponse[UserResponse],
+    status_code=status.HTTP_200_OK,
+    summary="Update authenticated user profile"
+)
+async def update_current_profile(
+    data: UpdateProfileRequest,
+    context: Dict[str, Any] = Depends(get_current_user_and_org)
+):
+    updated = await AuthService.update_profile(user_id=context["user_id"], name=data.name)
+    return APIResponse.ok(updated)
+
+
+@router.post(
+    "/change-password",
+    response_model=APIResponse[Dict[str, str]],
+    status_code=status.HTTP_200_OK,
+    summary="Change authenticated user's password"
+)
+async def change_password(
+    data: ChangePasswordRequest,
+    request: Request,
+    context: Dict[str, Any] = Depends(get_current_user_and_org)
+):
+    ip = get_client_ip(request)
+    ua = get_client_user_agent(request)
+    refresh_cookie = request.cookies.get(settings.COOKIE_REFRESH_NAME)
+    res = await AuthService.change_password(
+        user_id=context["user_id"],
+        current_password=data.current_password,
+        new_password=data.new_password,
+        keep_refresh_token=refresh_cookie,
+        ip_address=ip,
+        user_agent=ua,
+    )
+    return APIResponse.ok(res)
+
+
+@router.get(
+    "/sessions",
+    response_model=APIResponse[List[Dict[str, Any]]],
+    status_code=status.HTTP_200_OK,
+    summary="List active refresh sessions for authenticated user"
+)
+async def list_sessions(
+    request: Request,
+    context: Dict[str, Any] = Depends(get_current_user_and_org)
+):
+    sessions = await AuthService.list_sessions(
+        user_id=context["user_id"],
+        current_refresh_token=request.cookies.get(settings.COOKIE_REFRESH_NAME),
+    )
+    return APIResponse.ok(sessions)
+
+
+@router.delete(
+    "/sessions/{session_id}",
+    response_model=APIResponse[Dict[str, bool]],
+    status_code=status.HTTP_200_OK,
+    summary="Revoke a specific session"
+)
+async def revoke_session(
+    session_id: str,
+    context: Dict[str, Any] = Depends(get_current_user_and_org)
+):
+    await AuthService.revoke_session(session_id=session_id, user_id=context["user_id"])
+    return APIResponse.ok({"revoked": True})
+
+
+@router.post(
+    "/sessions/revoke-others",
+    response_model=APIResponse[Dict[str, int]],
+    status_code=status.HTTP_200_OK,
+    summary="Revoke all sessions except the current one"
+)
+async def revoke_other_sessions(
+    request: Request,
+    context: Dict[str, Any] = Depends(get_current_user_and_org)
+):
+    count = await AuthService.revoke_other_sessions(
+        user_id=context["user_id"],
+        current_refresh_token=request.cookies.get(settings.COOKIE_REFRESH_NAME),
+    )
+    return APIResponse.ok({"revoked_count": count})
 
 
 @router.post(

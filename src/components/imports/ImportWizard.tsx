@@ -45,26 +45,36 @@ export function ImportWizard() {
 
   useEffect(() => {
     if (tokenStorage.isDemoMode()) {
-      setTemplates([
+      const demo = [
         { id: "tmpl-001", name: "Academic Honors Certificate", status: "published" } as Template,
         { id: "tmpl-002", name: "ML Workshop Completion", status: "published" } as Template,
-      ]);
+      ];
+      setTemplates(demo);
+      setSelectedTemplate((prev) => prev || demo[0].id);
       return;
     }
 
     api.templates
-      .list({ status: "published" })
-      .then((res) => setTemplates(res?.items || (Array.isArray(res) ? res : [])))
-      .catch(() =>
-        setTemplates([
-          { id: "tmpl-001", name: "Academic Honors Certificate", status: "published" } as Template,
-          { id: "tmpl-002", name: "ML Workshop Completion", status: "published" } as Template,
-        ])
-      );
+      .list({ limit: 50 })
+      .then((res) => {
+        const items = res?.items || (Array.isArray(res) ? res : []);
+        setTemplates(items);
+        if (items.length > 0) {
+          setSelectedTemplate((prev) => prev || items[0].id);
+        }
+      })
+      .catch((err) => {
+        setTemplates([]);
+        setUploadError(err instanceof Error ? err.message : "Failed to load certificate templates.");
+      });
   }, []);
 
   const handleUpload = async () => {
     if (!selectedFile) return;
+    if (!tokenStorage.isDemoMode() && !selectedTemplate) {
+      setUploadError("Please select a certificate template before uploading.");
+      return;
+    }
     setUploading(true);
     setUploadError(null);
 
@@ -76,23 +86,24 @@ export function ImportWizard() {
         if (parsedLocal && parsedLocal.headers.length > 0) {
           cols = parsedLocal.headers;
         }
-      } catch {}
+      } catch {
+        // Binary formats (e.g. .xlsx) are parsed server-side
+      }
 
       if (!tokenStorage.isDemoMode()) {
-        try {
-          const res = await api.imports.upload(selectedFile, selectedTemplate || undefined);
-          setImportId(res.id);
-          setImportRecord(res);
-          if (res.column_headers && res.column_headers.length > 0) {
-            cols = res.column_headers;
-          }
-        } catch {
-          // Fall back gracefully to client-parsed file columns
+        const res = await api.imports.upload(selectedFile, selectedTemplate);
+        setImportId(res.id);
+        setImportRecord(res);
+        if (res.column_headers && res.column_headers.length > 0) {
+          cols = res.column_headers;
         }
+      } else if (cols.length === 0) {
+        cols = ["Full Name", "Course", "Date", "Score", "Email"];
       }
 
       if (cols.length === 0) {
-        cols = ["Full Name", "Course", "Date", "Score", "Email"];
+        setUploadError("No column headers could be detected in this file.");
+        return;
       }
       setColumns(cols);
 
@@ -108,10 +119,8 @@ export function ImportWizard() {
       }
       setMapping((prev) => ({ ...prev, ...detected }));
       setStep(1);
-    } catch {
-      // Offline fallback
-      setColumns(["Full Name", "Course", "Date", "Score", "Email"]);
-      setStep(1);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : "Failed to upload recipient file.");
     } finally {
       setUploading(false);
     }
@@ -119,30 +128,28 @@ export function ImportWizard() {
 
   const handleValidate = async () => {
     setSavingMapping(true);
+    setUploadError(null);
     try {
-      if (importId) {
+      if (!tokenStorage.isDemoMode() && importId) {
         await api.imports.mapColumns(importId, mapping);
-        const res = await api.imports.get(importId);
-        setValidRows(res.valid_rows || 5);
-        setInvalidRows(res.invalid_rows || 0);
-        setErrors([]);
+        const validation = await api.imports.validate(importId);
+        setValidRows(validation.valid_rows);
+        setInvalidRows(validation.invalid_rows);
+        setErrors(validation.errors);
       } else if (selectedFile) {
         const text = await selectedFile.text();
         const parsed = parseRecipientCSV(text);
-        setValidRows(parsed.validRows || parsed.records.length || 5);
+        setValidRows(parsed.validRows || parsed.records.length);
         setInvalidRows(parsed.errors.length);
         setErrors(parsed.errors);
       } else {
-        setValidRows(5);
+        setValidRows(0);
         setInvalidRows(0);
         setErrors([]);
       }
       setStep(2);
-    } catch {
-      setValidRows(5);
-      setInvalidRows(0);
-      setErrors([]);
-      setStep(2);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : "Failed to validate mapped columns.");
     } finally {
       setSavingMapping(false);
     }
@@ -150,8 +157,9 @@ export function ImportWizard() {
 
   const handleConfirm = async () => {
     setConfirming(true);
+    setUploadError(null);
     try {
-      if (importId) {
+      if (!tokenStorage.isDemoMode() && importId) {
         await api.imports.confirm(importId);
       }
       if (selectedFile) {
@@ -162,11 +170,13 @@ export function ImportWizard() {
             localStorage.setItem("certiflow_custom_recipients", JSON.stringify(parsed.records));
             localStorage.setItem("certiflow_active_csv_filename", selectedFile.name);
           }
-        } catch {}
+        } catch {
+          // Non-CSV files do not write local recipient preview cache
+        }
       }
       setStep(3);
-    } catch {
-      setStep(3);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : "Failed to confirm recipient import.");
     } finally {
       setConfirming(false);
     }

@@ -39,11 +39,22 @@ class DatabaseManager:
                 else:
                     raise
 
+    @staticmethod
+    def _mask_uri(uri: str) -> str:
+        """Mask embedded credentials in MongoDB connection URI before logging."""
+        if "://" in uri and "@" in uri:
+            scheme, rest = uri.split("://", 1)
+            if "@" in rest:
+                creds, host_part = rest.split("@", 1)
+                user = creds.split(":", 1)[0] if ":" in creds else "***"
+                return f"{scheme}://{user}:***@{host_part}"
+        return uri
+
     @classmethod
     async def connect(cls) -> None:
         """Connect to local or remote MongoDB instance."""
         if cls.client is None:
-            logger.info("Connecting to MongoDB at %s...", settings.MONGODB_URI)
+            logger.info("Connecting to MongoDB at %s...", cls._mask_uri(settings.MONGODB_URI))
             cls.client = AsyncIOMotorClient(
                 settings.MONGODB_URI,
                 serverSelectionTimeoutMS=5000

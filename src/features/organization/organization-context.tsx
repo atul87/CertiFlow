@@ -1,13 +1,13 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
-import { api } from "@/lib/api-client";
+import { api, orgStorage, tokenStorage, isDemoAuthEnabled } from "@/lib/api-client";
 
 export interface Organization {
   id: string;
   name: string;
   slug: string;
-  role?: "owner" | "admin" | "editor" | "viewer";
+  role?: "owner" | "admin" | "member" | "viewer" | "editor";
   plan?: string;
   logo_url?: string;
   created_at?: string;
@@ -17,7 +17,8 @@ interface OrganizationContextType {
   organizations: Organization[];
   currentOrganization: Organization | null;
   isLoading: boolean;
-  switchOrganization: (orgId: string) => void;
+  error: string | null;
+  switchOrganization: (orgId: string) => Promise<void>;
   refreshOrganizations: () => Promise<void>;
 }
 
@@ -26,61 +27,49 @@ const OrganizationContext = createContext<OrganizationContextType | undefined>(u
 const DEMO_ORGANIZATIONS: Organization[] = [
   {
     id: "org_default_01",
-    name: "Acme Academy",
-    slug: "acme-academy",
+    name: "Demo Workspace",
+    slug: "demo-workspace",
     role: "owner",
-    plan: "Growth",
-  },
-  {
-    id: "org_global_02",
-    name: "CertiFlow Enterprise",
-    slug: "certiflow-enterprise",
-    role: "admin",
-    plan: "Scale",
-  },
-  {
-    id: "org_staging_03",
-    name: "TechSkills Foundation",
-    slug: "techskills",
-    role: "editor",
-    plan: "Starter",
+    plan: "starter",
   },
 ];
 
 export function OrganizationProvider({ children }: { children: React.ReactNode }) {
-  const [organizations, setOrganizations] = useState<Organization[]>(DEMO_ORGANIZATIONS);
-  const [currentOrganization, setCurrentOrganization] = useState<Organization | null>(DEMO_ORGANIZATIONS[0]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-
-  const syncOrgToStorage = (org: Organization | null) => {
-    if (typeof window !== "undefined") {
-      if (org) {
-        localStorage.setItem("certiflow_org_id", org.id);
-      } else {
-        localStorage.removeItem("certiflow_org_id");
-      }
-    }
-  };
+  const [organizations, setOrganizations] = useState<Organization[]>([]);
+  const [currentOrganization, setCurrentOrganization] = useState<Organization | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
 
   const refreshOrganizations = useCallback(async () => {
+    if (isDemoAuthEnabled() && tokenStorage.isDemoMode()) {
+      setOrganizations(DEMO_ORGANIZATIONS);
+      setCurrentOrganization(DEMO_ORGANIZATIONS[0]);
+      orgStorage.setOrgId(DEMO_ORGANIZATIONS[0].id);
+      return;
+    }
+
+    if (!tokenStorage.isAuthenticated()) {
+      setOrganizations([]);
+      setCurrentOrganization(null);
+      return;
+    }
+
     try {
       setIsLoading(true);
+      setError(null);
       const res = await api.organizations.list();
       const orgList: Organization[] = Array.isArray(res) ? res : res ? [res] : [];
-      if (orgList.length > 0) {
-        setOrganizations(orgList);
-        const savedId = typeof window !== "undefined" ? localStorage.getItem("certiflow_org_id") : null;
-        const matching = orgList.find(o => o.id === savedId) || orgList[0];
-        setCurrentOrganization(matching);
-        syncOrgToStorage(matching);
-      }
-    } catch {
-      // Fallback to local demo organizations if backend offline
-      const savedId = typeof window !== "undefined" ? localStorage.getItem("certiflow_org_id") : null;
-      const matching = DEMO_ORGANIZATIONS.find(o => o.id === savedId) || DEMO_ORGANIZATIONS[0];
-      setOrganizations(DEMO_ORGANIZATIONS);
+      setOrganizations(orgList);
+      const savedId = orgStorage.getOrgId();
+      const matching = orgList.find((o) => o.id === savedId) || orgList[0] || null;
       setCurrentOrganization(matching);
-      syncOrgToStorage(matching);
+      if (matching) {
+        orgStorage.setOrgId(matching.id);
+      }
+    } catch (err: any) {
+      setError(err?.message || "Failed to load organization details");
+      setOrganizations([]);
+      setCurrentOrganization(null);
     } finally {
       setIsLoading(false);
     }
@@ -90,14 +79,22 @@ export function OrganizationProvider({ children }: { children: React.ReactNode }
     refreshOrganizations();
   }, [refreshOrganizations]);
 
-  const switchOrganization = useCallback((orgId: string) => {
-    const selected = organizations.find(o => o.id === orgId);
-    if (selected) {
-      setCurrentOrganization(selected);
-      syncOrgToStorage(selected);
-      // Optional: notify or trigger query refetches
-    }
-  }, [organizations]);
+  const switchOrganization = useCallback(
+    async (orgId: string) => {
+      const selected = organizations.find((o) => o.id === orgId);
+      if (!selected) return;
+      try {
+        if (!tokenStorage.isDemoMode()) {
+          await api.organizations.switchOrganization(orgId);
+        }
+        setCurrentOrganization(selected);
+        orgStorage.setOrgId(selected.id);
+      } catch (err: any) {
+        setError(err?.message || "Failed to switch organization");
+      }
+    },
+    [organizations]
+  );
 
   return (
     <OrganizationContext.Provider
@@ -105,6 +102,7 @@ export function OrganizationProvider({ children }: { children: React.ReactNode }
         organizations,
         currentOrganization,
         isLoading,
+        error,
         switchOrganization,
         refreshOrganizations,
       }}

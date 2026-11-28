@@ -117,6 +117,8 @@ Ensure the following variables are configured:
 APP_NAME="CertiFlow Enterprise"
 APP_ENV=production
 DEBUG=false
+ENABLE_API_DOCS=false
+ALLOW_DEMO_AUTH=false
 API_V1_PREFIX=/api/v1
 APP_BASE_URL=https://app.yourdomain.com
 PUBLIC_VERIFY_URL=https://verify.yourdomain.com
@@ -127,6 +129,9 @@ JWT_ALGORITHM=HS256
 ACCESS_TOKEN_EXPIRE_MINUTES=30
 REFRESH_TOKEN_EXPIRE_DAYS=30
 ENCRYPTION_KEY=PASTE_GENERATED_FERNET_KEY_HERE
+SIGNED_URL_SECRET=PASTE_RANDOM_SIGNED_URL_SECRET_HERE
+WEBHOOK_SIGNING_SECRET=PASTE_RANDOM_WEBHOOK_SIGNING_SECRET_HERE
+METRICS_AUTH_TOKEN=PASTE_RANDOM_METRICS_TOKEN_HERE
 
 # Database Connections (In Docker Compose, use container service names)
 MONGODB_URI=mongodb://mongodb:27017
@@ -134,21 +139,29 @@ MONGODB_DATABASE=certificate_platform
 REDIS_URL=redis://redis:6379
 
 # Storage Configuration
-STORAGE_TYPE=local
+STORAGE_TYPE=s3
+S3_BUCKET_NAME=your-production-assets-bucket
+S3_REGION=us-east-1
+S3_ENDPOINT_URL=https://s3.your-region.amazonaws.com
 STORAGE_DIR=/app/storage
 
-# Email Delivery (SendGrid or AWS SES)
+# Email Delivery (SendGrid or SMTP)
 EMAIL_PROVIDER=sendgrid
 SENDGRID_API_KEY=SG.your_live_sendgrid_key_here
 DEFAULT_FROM_EMAIL=no-reply@yourdomain.com
 DEFAULT_FROM_NAME="CertiFlow Credentials"
+
+# Billing (Stripe)
+BILLING_PROVIDER=stripe
+STRIPE_SECRET_KEY=replace-with-production-stripe-secret-key
+BILLING_WEBHOOK_SECRET=whsec_your_webhook_secret
 
 # CORS Configuration (Must include your frontend production URLs)
 CORS_ORIGINS=["https://yourdomain.com","https://app.yourdomain.com","https://verify.yourdomain.com"]
 ```
 
 #### 2. Frontend Environment (`.env.production`)
-Create `.env.production` at the repository root:
+Create `.env.production` at the repository root (and pass `NEXT_PUBLIC_*` as build arguments if building via Docker):
 
 ```ini
 # Base URL for public API communication from client browsers
@@ -156,6 +169,9 @@ NEXT_PUBLIC_API_URL=https://api.yourdomain.com
 
 # Public application base URL
 NEXT_PUBLIC_APP_URL=https://app.yourdomain.com
+
+# Always false in production
+NEXT_PUBLIC_ALLOW_DEMO_AUTH=false
 
 # Production runtime mode
 NODE_ENV=production
@@ -254,12 +270,12 @@ After launching the cluster, verify all endpoints using these diagnostic probes:
 
 ```bash
 # 1. Verify Core API health
-curl -f https://api.yourdomain.com/health
-# Response: {"status":"healthy","version":"1.0.0"}
+curl -f https://api.yourdomain.com/api/v1/health
+# Response: {"success":true,"data":{"status":"healthy",...}}
 
-# 2. Verify Database connectivity
-curl -f https://api.yourdomain.com/api/v1/health/db
-# Response: {"status":"connected","database":"certificate_platform"}
+# 2. Verify Readiness / Database connectivity
+curl -f https://api.yourdomain.com/api/v1/health/ready
+# Response: {"success":true,"data":{"status":"ready","dependencies":{"mongodb":"ok",...}}}
 
 # 3. Verify Frontend SSR responsiveness
 curl -I https://app.yourdomain.com/

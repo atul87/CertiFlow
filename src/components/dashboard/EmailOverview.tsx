@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Mail, CheckCircle2, Eye, AlertTriangle, ChevronRight } from "lucide-react";
+import { tokenStorage } from "@/lib/api-client";
 
 interface EmailOverviewProps {
   sent?: number;
@@ -12,14 +13,19 @@ interface EmailOverviewProps {
 }
 
 export function EmailOverview({
-  sent = 23100,
-  delivered = 22915,
-  opened = 16840,
-  bounced = 185,
+  sent,
+  delivered,
+  opened,
+  bounced,
   isLoading,
 }: EmailOverviewProps) {
-  const deliveryPct = Math.round((delivered / Math.max(sent, 1)) * 100);
-  const openRate = Math.round((opened / Math.max(delivered, 1)) * 100);
+  const demo = tokenStorage.isDemoMode();
+  const s = sent ?? (demo ? 23100 : 0);
+  const d = delivered ?? (demo ? 22915 : s);
+  const o = opened ?? (demo ? 16840 : 0);
+  const _b = bounced ?? (demo ? 185 : 0);
+  const deliveryPct = s > 0 ? Math.round((d / s) * 100) : 0;
+  const openRate = d > 0 ? Math.round((o / d) * 100) : 0;
 
   return (
     <div className="bg-white rounded-2xl border border-[var(--color-border)] p-6 shadow-xs">
@@ -58,7 +64,7 @@ export function EmailOverview({
                 Delivered
               </div>
               <p className="text-[18px] font-bold text-emerald-950">
-                {delivered.toLocaleString()}
+                {d.toLocaleString()}
               </p>
               <span className="text-[10px] text-emerald-700 font-medium">{deliveryPct}% rate</span>
             </div>
@@ -69,7 +75,7 @@ export function EmailOverview({
                 Opened
               </div>
               <p className="text-[18px] font-bold text-blue-950">
-                {opened.toLocaleString()}
+                {o.toLocaleString()}
               </p>
               <span className="text-[10px] text-blue-700 font-medium">{openRate}% open rate</span>
             </div>
@@ -79,8 +85,12 @@ export function EmailOverview({
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
                 Bounced
               </div>
-              <p className="text-[18px] font-bold text-amber-950">{bounced}</p>
-              <span className="text-[10px] text-amber-700 font-medium">0.8% bounce rate</span>
+              <p className="text-[18px] font-bold text-amber-950">
+                {_b.toLocaleString()}
+              </p>
+              <span className="text-[10px] text-amber-700 font-medium">
+                {s > 0 ? `${((_b / s) * 100).toFixed(1)}%` : "0%"} bounce rate
+              </span>
             </div>
 
             <div className="p-3.5 rounded-xl bg-gray-50 border border-gray-100">
@@ -88,8 +98,8 @@ export function EmailOverview({
                 <Mail className="w-3.5 h-3.5 text-gray-500" />
                 Total Sent
               </div>
-              <p className="text-[18px] font-bold text-gray-900">{sent.toLocaleString()}</p>
-              <span className="text-[10px] text-gray-500 font-medium">All-time</span>
+              <p className="text-[18px] font-bold text-gray-900">{s.toLocaleString()}</p>
+              <span className="text-[10px] text-gray-500 font-medium">Selected period</span>
             </div>
           </div>
         </div>

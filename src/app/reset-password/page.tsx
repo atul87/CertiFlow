@@ -37,14 +37,13 @@ export default function ResetPasswordPage() {
 
     setIsSubmitting(true);
     try {
-      await api.auth.resetPassword(token.trim(), password);
+      await api.auth.resetPassword({ token: token.trim(), new_password: password });
       setSuccess(true);
     } catch (err: any) {
       if (err instanceof ApiError) {
         setErrorMessage(err.message || "Invalid or expired reset token.");
       } else {
-        // Fallback demo simulation
-        setSuccess(true);
+        setErrorMessage("Unable to connect to authentication server. Please try again.");
       }
     } finally {
       setIsSubmitting(false);

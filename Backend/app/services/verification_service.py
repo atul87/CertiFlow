@@ -291,7 +291,10 @@ class VerificationService:
         if not pdf_key:
             raise NotFoundError(message="Certificate file key not found", code="PDF_NOT_FOUND")
 
-        pdf_bytes = StorageService.read_file(pdf_key)
+        try:
+            pdf_bytes = await StorageService.read_bytes(pdf_key)
+        except FileNotFoundError as exc:
+            raise NotFoundError(message="Physical certificate file not found on storage", code="FILE_NOT_FOUND") from exc
         if not pdf_bytes:
             raise NotFoundError(message="Physical certificate file not found on storage", code="FILE_NOT_FOUND")
 
@@ -563,7 +566,10 @@ class VerificationService:
         if not pdf_key:
             raise NotFoundError(message="Certificate file not found", code="PDF_NOT_FOUND")
 
-        pdf_bytes = StorageService.read_file(pdf_key)
+        try:
+            pdf_bytes = await StorageService.read_bytes(pdf_key)
+        except FileNotFoundError as exc:
+            raise NotFoundError(message="Certificate file not found on storage", code="PDF_NOT_FOUND") from exc
         if not pdf_bytes:
             raise NotFoundError(message="Certificate file not found on storage", code="PDF_NOT_FOUND")
 

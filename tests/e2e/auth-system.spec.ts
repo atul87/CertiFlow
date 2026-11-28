@@ -69,7 +69,7 @@ test.describe("End-to-End Authentication System Verification", () => {
     await expect(page.getByText(/Authentication failed/i)).toBeVisible({ timeout: 10000 });
   });
 
-  test("5. Registration and Login Sequence: Registers new user and signs in seamlessly", async ({ page }) => {
+  test("5. Registration, Login, and Logout Sequence: Registers new user, signs in, and signs out cleanly", async ({ page }, testInfo) => {
     const userEmail = `login_test_${Date.now()}_${Math.random().toString(36).substring(7)}@certiflow.io`;
     const userName = "Login Test User";
 
@@ -99,6 +99,15 @@ test.describe("End-to-End Authentication System Verification", () => {
     // Expect successful redirect to /app
     await expect(page).toHaveURL(/\/app/, { timeout: 15000 });
     await expect(page.getByRole("heading", { name: /Welcome back/i })).toBeVisible();
+
+    // 4. Desktop sign out removes session & blocks /app
+    if (testInfo.project.name !== "mobile") {
+      await page.getByRole("button", { name: new RegExp(userEmail, "i") }).click();
+      await page.getByRole("button", { name: /Sign Out/i }).click();
+      await expect(page).toHaveURL(/\/login/, { timeout: 10000 });
+      await page.goto("/app");
+      await expect(page).toHaveURL(/\/login/, { timeout: 10000 });
+    }
   });
 
   test("6. Forgot Password Flow: Sends enumeration-safe reset confirmation", async ({ page }) => {
@@ -110,7 +119,7 @@ test.describe("End-to-End Authentication System Verification", () => {
     await page.fill('input[type="email"]', forgotEmail);
     await page.getByRole("button", { name: /Send Secure Reset Link/i }).click();
 
-    await expect(page.getByText(/Reset Link Sent/i)).toBeVisible();
+    await expect(page.getByText(/Reset Link Sent/i)).toBeVisible({ timeout: 10000 });
     await expect(page.getByText(forgotEmail)).toBeVisible();
   });
 
