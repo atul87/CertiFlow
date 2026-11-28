@@ -30,3 +30,4 @@ storage/
 # The application package is source code, not runtime object storage.
 !app/services/storage/
 !app/services/storage/**
+app/services/storage/__pycache__/
