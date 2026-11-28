@@ -104,4 +104,29 @@ test.describe("Unit: Field Matcher Engine", () => {
     expect(results["{{NAME}}"].matchedHeader).toBe("Name");
     expect(results["{{COURSE}}"].matchedHeader).not.toBe("Name");
   });
+
+  test("maps Recipient Name and Course Name distinctly without Course Name overwriting Name", () => {
+    const headers = ["Recipient Name", "Email Address", "Course Name", "Issue Date", "Grade"];
+    const results = matchColumnsToTags(headers, [
+      "{{NAME}}",
+      "{{EMAIL}}",
+      "{{COURSE}}",
+      "{{DATE}}",
+      "{{SCORE}}",
+    ]);
+
+    expect(results["{{NAME}}"].matchedHeader).toBe("Recipient Name");
+    expect(results["{{EMAIL}}"].matchedHeader).toBe("Email Address");
+    expect(results["{{COURSE}}"].matchedHeader).toBe("Course Name");
+    expect(results["{{DATE}}"].matchedHeader).toBe("Issue Date");
+    expect(results["{{SCORE}}"].matchedHeader).toBe("Grade");
+  });
+
+  test("does not falsely map Course Name to recipient name when recipient name column is absent", () => {
+    const headers = ["Email Address", "Course Name"];
+    const results = matchColumnsToTags(headers, ["{{NAME}}", "{{EMAIL}}", "{{COURSE}}"]);
+
+    expect(results["{{COURSE}}"].matchedHeader).toBe("Course Name");
+    expect(results["{{NAME}}"].matchedHeader).toBeNull();
+  });
 });

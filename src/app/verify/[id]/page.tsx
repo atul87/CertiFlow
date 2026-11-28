@@ -66,9 +66,13 @@ export default function VerificationPage({
 
     async function fetchVerification() {
       setLoading(true);
+      let vcLookupId: string | null = id.startsWith("cred_") ? id : null;
       try {
         const res: any = await api.public.verifyCode(id);
         if (isMounted && res) {
+          if (res.credential_id) {
+            vcLookupId = res.credential_id;
+          }
           if (res.certificate) {
             setRecord({
               id: res.certificate.certificate_number || id,
@@ -111,17 +115,18 @@ export default function VerificationPage({
         }
       }
 
-      try {
-        const vc = await api.public.getVC(id);
-        if (isMounted && vc) {
-          setVcData(vc);
-          setJsonInput(JSON.stringify(vc, null, 2));
+      if (vcLookupId) {
+        try {
+          const vc = await api.public.getVC(vcLookupId);
+          if (isMounted && vc) {
+            setVcData(vc);
+            setJsonInput(JSON.stringify(vc, null, 2));
+          }
+        } catch {
+          // Digital credential optional
         }
-      } catch {
-        // Digital credential optional
-      } finally {
-        if (isMounted) setLoading(false);
       }
+      if (isMounted) setLoading(false);
     }
 
     fetchVerification();

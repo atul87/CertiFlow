@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import { tokenStorage } from "@/lib/api-client";
 import type { ImportRecord, Template } from "@/types";
 import { parseRecipientCSV } from "@/lib/csv-engine";
+import { matchColumnsToTags } from "@/lib/field-matcher";
 import { ImportUploadStep } from "./ImportUploadStep";
 import { ImportMappingStep } from "./ImportMappingStep";
 import { ImportValidationStep } from "./ImportValidationStep";
@@ -107,17 +108,21 @@ export function ImportWizard() {
       }
       setColumns(cols);
 
-      // Auto-detect default mappings
+      // Auto-detect column mappings via shared field-matcher (avoids "Course Name" overwriting "Recipient Name")
+      const matched = matchColumnsToTags(cols, [
+        "{{NAME}}",
+        "{{EMAIL}}",
+        "{{COURSE}}",
+        "{{DATE}}",
+        "{{SCORE}}",
+      ]);
       const detected: Record<string, string> = {};
-      for (const col of cols) {
-        const lc = col.toLowerCase();
-        if (lc.includes("name")) detected.recipient_name = col;
-        if (lc.includes("email") || lc.includes("mail")) detected.email = col;
-        if (lc.includes("course") || lc.includes("program")) detected.program_name = col;
-        if (lc.includes("date")) detected.issue_date = col;
-        if (lc.includes("score") || lc.includes("grade")) detected.grade = col;
-      }
-      setMapping((prev) => ({ ...prev, ...detected }));
+      if (matched["{{NAME}}"]?.matchedHeader) detected.recipient_name = matched["{{NAME}}"].matchedHeader;
+      if (matched["{{EMAIL}}"]?.matchedHeader) detected.email = matched["{{EMAIL}}"].matchedHeader;
+      if (matched["{{COURSE}}"]?.matchedHeader) detected.program_name = matched["{{COURSE}}"].matchedHeader;
+      if (matched["{{DATE}}"]?.matchedHeader) detected.issue_date = matched["{{DATE}}"].matchedHeader;
+      if (matched["{{SCORE}}"]?.matchedHeader) detected.grade = matched["{{SCORE}}"].matchedHeader;
+      setMapping(detected);
       setStep(1);
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : "Failed to upload recipient file.");
