@@ -27,3 +27,6 @@ Thumbs.db
 
 # Storage
 storage/
+# The application package is source code, not runtime object storage.
+!app/services/storage/
+!app/services/storage/**
