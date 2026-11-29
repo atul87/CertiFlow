@@ -285,7 +285,7 @@ export default function PublicVerifyDirectoryPage() {
                             variant={searchResult.valid ? "success" : "danger"}
                             className="text-[10px] font-mono"
                           >
-                            {searchResult.valid ? "VALID" : "NOT FOUND"}
+                            {searchResult.valid ? "VALID" : searchResult.status === "revoked" ? "REVOKED" : "NOT ISSUED"}
                           </Badge>
                         </div>
 

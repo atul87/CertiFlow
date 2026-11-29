@@ -18,8 +18,8 @@ export default function PricingPage() {
   // Total manual hours = (certs * 3) / 60
   // Value of designer/coordinator time = ₹1,500/hr
   const manualHours = Math.round((certsPerMonth * 3) / 60);
-  const manualCost = manualHours * 35;
-  const certiflowCost = 39; // Pro plan
+  const manualCost = manualHours * 1500;
+  const certiflowCost = 1999; // Pro Growth monthly plan
   const monthlySavings = Math.max(0, manualCost - certiflowCost);
   const annualSavings = monthlySavings * 12;
 
@@ -90,7 +90,7 @@ export default function PricingPage() {
                   <div className="flex justify-between text-[13px]">
                     <span className="text-gray-500">Estimated Annual Cost Savings:</span>
                     <span className="font-bold text-emerald-600 text-[18px]">
-                      ${annualSavings.toLocaleString()} / year
+                      ₹{annualSavings.toLocaleString("en-IN")} / year
                     </span>
                   </div>
                   <p className="text-[11px] text-gray-400 border-t border-gray-200 pt-2">

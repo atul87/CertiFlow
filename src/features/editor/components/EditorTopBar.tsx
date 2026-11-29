@@ -65,9 +65,9 @@ export function EditorTopBar({
   };
 
   return (
-    <header className="h-14 border-b border-[var(--color-border)] bg-white px-4 flex items-center justify-between select-none z-30 shrink-0">
+    <header className="h-14 border-b border-[var(--color-border)] bg-white px-3 flex items-center justify-between gap-2 select-none z-30 shrink-0 overflow-x-auto">
       {/* Left: Navigation & Project Context */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2 min-w-0 shrink-0">
         <Link
           href={mode === "project" ? `/app/projects/${projectId}` : `/app/templates/${projectId}`}
           className="p-1.5 rounded-lg text-gray-500 hover:text-black hover:bg-gray-100 transition-colors"
@@ -78,11 +78,11 @@ export function EditorTopBar({
 
         <div className="h-4 w-px bg-gray-200" />
 
-        <div className="flex items-center gap-2">
-          <span className="font-semibold text-[14px] text-[var(--color-text)] truncate max-w-[200px]">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="font-semibold text-[14px] text-[var(--color-text)] truncate max-w-[140px] xl:max-w-[200px]">
             {projectName}
           </span>
-          <Badge variant="outline" className="text-[10px] font-mono py-0 text-gray-500 capitalize">
+          <Badge variant="outline" className="text-[10px] font-mono py-0 text-gray-500 capitalize whitespace-nowrap shrink-0 hidden md:inline-flex">
             A4 {orientation} 300 DPI
           </Badge>
         </div>
@@ -117,11 +117,11 @@ export function EditorTopBar({
       </div>
 
       {/* Middle: Recipient Data Switcher */}
-      <div className="flex items-center gap-2 bg-[var(--color-background)] px-2.5 py-1 rounded-lg border border-[var(--color-border)]">
-        <span className="text-[11px] font-medium text-gray-500 uppercase tracking-wider">
+      <div className="hidden lg:flex items-center gap-1.5 bg-[var(--color-background)] px-2 py-1 rounded-lg border border-[var(--color-border)] shrink-0">
+        <span className="hidden xl:inline text-[11px] font-medium text-gray-500 whitespace-nowrap">
           Data Record:
         </span>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1">
           <button
             onClick={handlePrevRecipient}
             disabled={activeRecipientIndex === 0}
@@ -134,7 +134,7 @@ export function EditorTopBar({
           <select
             value={activeRecipientIndex}
             onChange={(e) => setActiveRecipientIndex(Number(e.target.value))}
-            className="text-[12px] font-medium bg-transparent border-0 py-0.5 pl-1 pr-6 cursor-pointer focus:ring-0 text-gray-800"
+            className="text-[12px] font-medium bg-transparent border-0 py-0.5 pl-1 pr-5 cursor-pointer focus:ring-0 text-gray-800 max-w-[155px] truncate"
           >
             {recipients.map((r, i) => (
               <option key={r.id} value={i}>
@@ -155,7 +155,7 @@ export function EditorTopBar({
       </div>
 
       {/* Right: View Options & Actions */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5 shrink-0">
         {/* View toggles */}
         <div className="flex items-center bg-gray-100 rounded-lg p-0.5">
           <button
@@ -203,7 +203,7 @@ export function EditorTopBar({
           onClick={() => { void saveCanvas(); }}
           disabled={isSaving}
           title={saveError || "Save template layout"}
-          className={`text-[11px] flex items-center gap-1.5 transition-colors px-2.5 py-1 rounded-lg border ${
+          className={`text-[11px] flex items-center gap-1.5 transition-colors px-2 py-1 rounded-lg border whitespace-nowrap shrink-0 ${
             saveError
               ? "text-red-700 bg-red-50 border-red-200"
               : lastSavedAt === "Unsaved changes"
@@ -229,7 +229,7 @@ export function EditorTopBar({
         <Button
           size="sm"
           variant="secondary"
-          className="h-8 text-[12px]"
+          className="h-8 text-[12px] whitespace-nowrap shrink-0 px-2.5"
           onClick={onOpenExportModal}
         >
           <Download className="w-3 h-3 mr-1" />
@@ -237,7 +237,7 @@ export function EditorTopBar({
         </Button>
 
         {/* Next step */}
-        <Button size="sm" className="h-8 text-[12px] font-semibold gap-1.5 shadow-xs" asChild>
+        <Button size="sm" className="h-8 text-[12px] font-semibold gap-1 shadow-xs whitespace-nowrap shrink-0 px-2.5" asChild>
           <Link
             href={
               mode === "project"

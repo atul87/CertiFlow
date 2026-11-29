@@ -14,7 +14,7 @@ interface ComparisonRow {
 }
 
 const comparisonRows: ComparisonRow[] = [
-  { feature: "Monthly Certificate Volume", free: "50 / mo", pro: "2,500 / mo", org: "50,000+ / mo" },
+  { feature: "Monthly Certificate Volume", free: "100 / mo", pro: "2,500 / mo", org: "50,000+ / mo" },
   { feature: "Active Certificate Templates", free: "1 template", pro: "Unlimited", org: "Unlimited" },
   { feature: "CSV / XLSX Web Worker Ingest", free: true, pro: true, org: true },
   { feature: "Smart Auto-Fit Dynamic Fields", free: true, pro: true, org: true },

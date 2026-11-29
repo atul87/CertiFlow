@@ -15,6 +15,7 @@ from app.services.storage_service import StorageService
 from app.services.rate_limiter import RateLimiter
 from app.services.verification_cache import VerificationCache
 from app.services.hash_service import HashService
+from app.services.analytics.cache_service import AnalyticsCacheService
 from app.schemas.verification import (
     PublicVerificationResponse,
     PublicCertificateDetail,
@@ -346,10 +347,11 @@ class VerificationService:
             notes=notes,
         )
 
-        # Invalidate verification cache
+        # Invalidate verification & analytics caches
         verif_code = doc.get("verification_code")
         if verif_code:
             await VerificationCache.invalidate(verif_code)
+        await AnalyticsCacheService.invalidate_org(org_id)
 
         # Audit log
         await AuditLogRepository.log_event(
@@ -427,10 +429,11 @@ class VerificationService:
         except Exception as e:
             logger.warning("Failed to sync credential restore for certificate %s: %s", cert_id, e)
 
-        # Invalidate verification cache
+        # Invalidate verification & analytics caches
         verif_code = doc.get("verification_code")
         if verif_code:
             await VerificationCache.invalidate(verif_code)
+        await AnalyticsCacheService.invalidate_org(org_id)
 
         # Audit log
         await AuditLogRepository.log_event(
@@ -480,6 +483,7 @@ class VerificationService:
             doc = await CertificateRepository.get_by_id(cid, org_id)
             if doc and doc.get("verification_code"):
                 await VerificationCache.invalidate(doc["verification_code"])
+        await AnalyticsCacheService.invalidate_org(org_id)
 
         # Audit log
         await AuditLogRepository.log_event(

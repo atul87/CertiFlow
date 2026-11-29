@@ -60,12 +60,34 @@ const QUICK_ACTIONS: SearchResult[] = [
   { id: "action-new-key", type: "page", title: "Create API Key", subtitle: "Generate a new live API key", href: "/app/developer?create=1", icon: Code2, iconColor: "text-gray-600", iconBg: "bg-gray-100" },
 ];
 
-// ─── Recent items (simulated from localStorage) ───────────────────────────────
+const ALL_COMMANDS: SearchResult[] = [...PAGES, ...QUICK_ACTIONS];
+const COMMAND_BY_ID = new Map(ALL_COMMANDS.map((item) => [item.id, item]));
+
+// ─── Recent items (persisted by ID so React icon components stay intact) ─────
 const RECENT_KEY = "certiflow_search_recent";
+
+export function hydrateResult(raw: any): SearchResult | null {
+  if (!raw || typeof raw !== "object") return null;
+  const known = typeof raw.id === "string" ? COMMAND_BY_ID.get(raw.id) : undefined;
+  if (known) return known;
+  if (typeof raw.title !== "string" || typeof raw.href !== "string") return null;
+  return {
+    id: String(raw.id || raw.href),
+    type: raw.type || "page",
+    title: raw.title,
+    subtitle: typeof raw.subtitle === "string" ? raw.subtitle : undefined,
+    href: raw.href,
+    icon: FileText,
+    iconColor: typeof raw.iconColor === "string" ? raw.iconColor : "text-gray-600",
+    iconBg: typeof raw.iconBg === "string" ? raw.iconBg : "bg-gray-100",
+  };
+}
 
 function getRecent(): SearchResult[] {
   try {
-    return JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
+    const parsed = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map(hydrateResult).filter((x): x is SearchResult => x !== null);
   } catch {
     return [];
   }
@@ -74,7 +96,16 @@ function getRecent(): SearchResult[] {
 function addRecent(item: SearchResult) {
   try {
     const prev = getRecent().filter(r => r.id !== item.id).slice(0, 4);
-    localStorage.setItem(RECENT_KEY, JSON.stringify([item, ...prev]));
+    const serializable = [item, ...prev].map(({ id, type, title, subtitle, href, iconColor, iconBg }) => ({
+      id,
+      type,
+      title,
+      subtitle,
+      href,
+      iconColor,
+      iconBg,
+    }));
+    localStorage.setItem(RECENT_KEY, JSON.stringify(serializable));
   } catch { /* ok */ }
 }
 
@@ -88,6 +119,7 @@ function ResultItem({
   active: boolean;
   onClick: () => void;
 }) {
+  const Icon = result.icon || FileText;
   return (
     <button
       onClick={onClick}
@@ -95,8 +127,8 @@ function ResultItem({
         active ? "bg-[var(--color-primary-subtle)] ring-1 ring-[var(--color-primary)]/20" : "hover:bg-gray-50"
       }`}
     >
-      <div className={`w-8 h-8 rounded-lg ${result.iconBg} flex items-center justify-center shrink-0`}>
-        <result.icon className={`w-4 h-4 ${result.iconColor}`} />
+      <div className={`w-8 h-8 rounded-lg ${result.iconBg || "bg-gray-100"} flex items-center justify-center shrink-0`}>
+        <Icon className={`w-4 h-4 ${result.iconColor || "text-gray-600"}`} />
       </div>
       <div className="flex-1 min-w-0">
         <p className={`text-[13px] font-semibold truncate ${active ? "text-[var(--color-primary)]" : "text-[var(--color-text)]"}`}>

@@ -45,7 +45,9 @@ export interface IssuerProfile {
 
 export interface SigningKey {
   id: string;
+  key_id?: string;
   algorithm: string;
+  public_key?: string;
   status: "active" | "archived" | "revoked";
   created_at: string;
   activated_at?: string;

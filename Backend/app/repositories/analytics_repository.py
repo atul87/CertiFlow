@@ -70,6 +70,10 @@ class AnalyticsRepository:
         emails_failed = email_counts.get("failed", 0) + email_counts.get("bounced", 0)
 
         # 5. Verification events in period
+        verif_total = await db["verification_events"].count_documents({
+            "organization_id": oid,
+            "timestamp": date_query,
+        })
         verif_successful = await db["verification_events"].count_documents({
             "organization_id": oid,
             "timestamp": date_query,
@@ -89,6 +93,7 @@ class AnalyticsRepository:
             "revoked_certificates": revoked_certs,
             "emails_sent": emails_sent,
             "emails_delivered": emails_delivered,
+            "verifications_total": verif_total,
             "verifications_successful": verif_successful,
             "failed_operations": failed_issuance + emails_failed,
         }
@@ -377,6 +382,23 @@ class AnalyticsRepository:
         failures = await db["email_deliveries"].aggregate(fail_pipeline).to_list(length=10)
         failure_breakdown = [{"error_code": str(f["_id"]), "count": f["count"]} for f in failures]
 
+        # Daily trend for email deliveries
+        trend_pipeline = [
+            {"$match": {"organization_id": oid, "created_at": {"$gte": start_date, "$lte": end_date}}},
+            {
+                "$group": {
+                    "_id": {"$dateToString": {"format": "%Y-%m-%d", "date": "$created_at"}},
+                    "total": {"$sum": 1},
+                }
+            },
+            {"$sort": {"_id": 1}},
+        ]
+        email_trend_raw = await db["email_deliveries"].aggregate(trend_pipeline).to_list(length=365)
+        daily_trend = {
+            "labels": [t["_id"] for t in email_trend_raw],
+            "datasets": [{"name": "Emails", "values": [t["total"] for t in email_trend_raw]}],
+        }
+
         return {
             "queued": queued,
             "sent": sent,
@@ -387,6 +409,7 @@ class AnalyticsRepository:
             "delivery_rate": delivery_rate,
             "bounce_rate": bounce_rate,
             "failure_breakdown": failure_breakdown,
+            "daily_trend": daily_trend,
         }
 
     @classmethod

@@ -224,13 +224,24 @@ class CredentialService:
         status: Optional[str] = None,
         achievement_id: Optional[str] = None
     ) -> Tuple[List[Dict[str, Any]], int]:
-        return await CredentialRepository.list_credentials(
+        items, total = await CredentialRepository.list_credentials(
             organization_id=organization_id,
             skip=skip,
             limit=limit,
             status=status,
             achievement_id=achievement_id
         )
+        ach_cache: Dict[str, str] = {}
+        for item in items:
+            if not item.get("issued_at"):
+                item["issued_at"] = item.get("valid_from") or item.get("created_at")
+            aid = item.get("achievement_id")
+            if aid and not item.get("achievement_name"):
+                if aid not in ach_cache:
+                    ach = await AchievementRepository.get_by_id(aid)
+                    ach_cache[aid] = ach.get("name", "Certificate Program") if ach else "Certificate Program"
+                item["achievement_name"] = ach_cache[aid]
+        return items, total
 
     @classmethod
     async def revoke_credential(

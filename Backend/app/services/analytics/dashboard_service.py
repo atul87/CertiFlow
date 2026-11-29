@@ -50,6 +50,10 @@ class DashboardService:
                 "emails_sent": _card(cur_sent, prev_sent),
                 "emails_delivered": _card(cur_deliv, prev_deliv),
                 "delivery_rate": _card(cur_rate, prev_rate),
+                "verifications_total": _card(
+                    current_kpis.get("verifications_total", current_kpis["verifications_successful"]),
+                    prev_kpis.get("verifications_total", prev_kpis["verifications_successful"]),
+                ),
                 "verifications_successful": _card(current_kpis["verifications_successful"], prev_kpis["verifications_successful"]),
                 "failed_operations": _card(current_kpis["failed_operations"], prev_kpis["failed_operations"]),
             }

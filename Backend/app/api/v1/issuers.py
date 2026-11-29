@@ -45,6 +45,7 @@ async def list_signing_keys(
             "id": k.get("key_id") or k.get("id"),
             "key_id": k.get("key_id"),
             "algorithm": k.get("algorithm", "Ed25519"),
+            "public_key": k.get("public_key"),
             "status": k.get("status", "active"),
             "created_at": k.get("created_at"),
             "activated_at": k.get("activated_at"),

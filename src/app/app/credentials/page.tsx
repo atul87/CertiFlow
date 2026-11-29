@@ -100,7 +100,7 @@ const DEMO_KEYS: SigningKey[] = [
 ];
 
 // ─── Credential row ────────────────────────────────────────────────────────────
-function CredentialRow({ cred, onRevoke, onRestore }: { cred: DigitalCredential; onRevoke: (id: string) => void; onRestore: (id: string) => void }) {
+function CredentialRow({ cred, achievementName, onRevoke, onRestore }: { cred: DigitalCredential; achievementName?: string; onRevoke: (id: string) => void; onRestore: (id: string) => void }) {
   const relTime = formatRelativeTime;
 
   const [copied, setCopied] = useState(false);
@@ -117,14 +117,14 @@ function CredentialRow({ cred, onRevoke, onRestore }: { cred: DigitalCredential;
         <p className="text-[11px] text-[var(--color-text-tertiary)] truncate">{cred.recipient_email}</p>
       </div>
       <div className="col-span-3">
-        <p className="text-[12px] font-medium text-[var(--color-text)] truncate">{cred.achievement?.name || "—"}</p>
+        <p className="text-[12px] font-medium text-[var(--color-text)] truncate">{cred.achievement?.name || (cred as any).achievement_name || achievementName || "Open Badges Achievement"}</p>
         <p className="text-[11px] text-[var(--color-text-tertiary)]">{cred.achievement?.type || "Open Badges 3.0"}</p>
       </div>
       <div className="col-span-2">
         <CredentialBadge status={cred.status} />
       </div>
       <div className="col-span-2 text-right">
-        <span className="text-[11px] text-[var(--color-text-tertiary)]" suppressHydrationWarning>{relTime(cred.issued_at)}</span>
+        <span className="text-[11px] text-[var(--color-text-tertiary)]" suppressHydrationWarning>{relTime(cred.issued_at || (cred as any).valid_from || cred.created_at)}</span>
       </div>
       <div className="col-span-2 flex items-center justify-end gap-1">
         <button onClick={copyDid} aria-label="Copy credential ID" title="Copy credential ID" className="p-1.5 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors">
@@ -410,6 +410,7 @@ function IssuerPanel({
 // ─── Keys panel ───────────────────────────────────────────────────────────────
 function KeysPanel({ keys }: { keys: SigningKey[] }) {
   const relTime = formatRelativeTime;
+  const [copiedKeyId, setCopiedKeyId] = useState<string | null>(null);
   return (
     <div className="bg-white rounded-2xl border border-[var(--color-border)] shadow-xs overflow-hidden">
       <div className="px-5 py-4 border-b border-[var(--color-border)]">
@@ -417,25 +418,50 @@ function KeysPanel({ keys }: { keys: SigningKey[] }) {
         <p className="text-[12px] text-[var(--color-text-secondary)] mt-0.5">Ed25519 asymmetric key pairs managed by CertiFlow</p>
       </div>
       <div className="divide-y divide-[var(--color-border)]">
-        {keys.map(key => (
-          <div key={key.id} className="px-5 py-4 flex items-center gap-4">
-            <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${key.status === "active" ? "bg-emerald-50" : "bg-gray-50"}`}>
-              <Cpu className={`w-5 h-5 ${key.status === "active" ? "text-emerald-600" : "text-gray-400"}`} />
-            </div>
-            <div className="flex-1">
-              <div className="flex items-center gap-2">
-                <span className="text-[13px] font-bold text-[var(--color-text)] font-mono">{(key as any).key_id || key.id}</span>
+        {keys.map(key => {
+          const pem = (key as any).public_key as string | undefined;
+          const kId = (key as any).key_id || key.id;
+          return (
+            <div key={key.id} className="px-5 py-4 space-y-2.5">
+              <div className="flex items-center gap-4">
+                <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${key.status === "active" ? "bg-emerald-50" : "bg-gray-50"}`}>
+                  <Cpu className={`w-5 h-5 ${key.status === "active" ? "text-emerald-600" : "text-gray-400"}`} />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[13px] font-bold text-[var(--color-text)] font-mono truncate">{kId}</span>
+                  </div>
+                  <p className="text-[12px] text-[var(--color-text-secondary)] mt-0.5" suppressHydrationWarning>
+                    {key.algorithm} · Created {relTime(key.created_at)}
+                    {key.archived_at && ` · Archived ${relTime(key.archived_at)}`}
+                  </p>
+                </div>
+                <span className={`text-[11px] font-semibold uppercase px-2.5 py-1 rounded-full border shrink-0 ${key.status === "active" ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-gray-50 text-gray-500 border-gray-200"}`}>
+                  {key.status}
+                </span>
               </div>
-              <p className="text-[12px] text-[var(--color-text-secondary)] mt-0.5" suppressHydrationWarning>
-                {key.algorithm} · Created {relTime(key.created_at)}
-                {key.archived_at && ` · Archived ${relTime(key.archived_at)}`}
-              </p>
+              {pem && (
+                <div className="p-2.5 rounded-lg bg-gray-50 border border-[var(--color-border)] flex items-start gap-2 ml-14">
+                  <code className="flex-1 text-[11px] font-mono text-[var(--color-text)] break-all whitespace-pre-wrap leading-relaxed">
+                    {pem}
+                  </code>
+                  <button
+                    type="button"
+                    aria-label={`Copy public key ${kId}`}
+                    onClick={() => {
+                      navigator.clipboard?.writeText(pem);
+                      setCopiedKeyId(kId);
+                      setTimeout(() => setCopiedKeyId(null), 1500);
+                    }}
+                    className="p-1 text-gray-400 hover:text-indigo-600 transition-colors shrink-0"
+                  >
+                    {copiedKeyId === kId ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+              )}
             </div>
-            <span className={`text-[11px] font-semibold uppercase px-2.5 py-1 rounded-full border ${key.status === "active" ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-gray-50 text-gray-500 border-gray-200"}`}>
-              {key.status}
-            </span>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
@@ -877,7 +903,13 @@ export default function CredentialsPage() {
                 </div>
               ) : (
                 filteredCreds.map(c => (
-                  <CredentialRow key={c.id} cred={c} onRevoke={handleRevokeCredential} onRestore={handleRestoreCredential} />
+                  <CredentialRow
+                    key={c.id}
+                    cred={c}
+                    achievementName={achievements.find(a => a.id === c.achievement_id)?.name}
+                    onRevoke={handleRevokeCredential}
+                    onRestore={handleRestoreCredential}
+                  />
                 ))
               )}
             </div>

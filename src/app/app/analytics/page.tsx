@@ -334,7 +334,7 @@ export default function AnalyticsPage() {
 
       if (emailRes.status === "fulfilled") {
         setEmailStats(emailRes.value);
-        setEmailSeries(extractSeries(emailRes.value?.trend || emailRes.value?.series, "Day"));
+        setEmailSeries(extractSeries(emailRes.value?.daily_trend || emailRes.value?.trend || emailRes.value?.series, "Day"));
       } else {
         setEmailStats(null);
         setEmailSeries([]);
@@ -441,7 +441,7 @@ export default function AnalyticsPage() {
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <KpiCard label="Certificates" value={stats.total_certificates ?? 0} change={changeLabel} changeUp={changeVal >= 0} sub="Total generated" icon={Award} iconColor="bg-indigo-50 text-indigo-600" sparklineValues={sparkCerts.length >= 2 ? sparkCerts : undefined} sparklineColor="#635BFF" loading={initialLoading} />
-        <KpiCard label="Verifications" value={stats.verification_scans ?? 0} change={`${verifRatePct}% valid`} changeUp sub="QR + SHA-256 scans" icon={CheckCircle2} iconColor="bg-emerald-50 text-emerald-600" sparklineValues={sparkVerif.length >= 2 ? sparkVerif : undefined} sparklineColor="#10B981" loading={initialLoading} />
+        <KpiCard label="Verifications" value={verifStats?.total_attempts ?? stats.verification_scans ?? 0} change={`${verifRatePct}% valid`} changeUp sub="QR + SHA-256 scans" icon={CheckCircle2} iconColor="bg-emerald-50 text-emerald-600" sparklineValues={sparkVerif.length >= 2 ? sparkVerif : undefined} sparklineColor="#10B981" loading={initialLoading} />
         <KpiCard label="Emails Delivered" value={stats.emails_sent ?? 0} change={`${deliveryRatePct}% rate`} changeUp sub="Transactional delivery" icon={Mail} iconColor="bg-blue-50 text-blue-600" sparklineValues={sparkEmail.length >= 2 ? sparkEmail : undefined} sparklineColor="#3B82F6" loading={initialLoading} />
         <KpiCard label="Active Credentials" value={stats.total_credentials ?? 0} change={certStats?.active !== undefined ? `${certStats.active} active` : "Verified"} changeUp sub="Certificates & credentials" icon={ShieldCheck} iconColor="bg-purple-50 text-purple-600" sparklineValues={sparkCreds.length >= 2 ? sparkCreds : undefined} sparklineColor="#8B5CF6" loading={initialLoading} />
       </div>

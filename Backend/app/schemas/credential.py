@@ -57,10 +57,12 @@ class CredentialResponse(BaseModel):
     verification_code: str
     issuer_id: str
     achievement_id: str
+    achievement_name: Optional[str] = None
     status: str
     recipient_name: str
     recipient_email: str
     valid_from: datetime
+    issued_at: Optional[datetime] = None
     expires_at: Optional[datetime] = None
     credential_url: str
     verification_url: str

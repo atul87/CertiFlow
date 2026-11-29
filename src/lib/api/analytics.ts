@@ -20,7 +20,7 @@ export const analyticsApi = {
       certificates_this_month: certVal,
       certificates_change_pct: changePct,
       total_credentials: kpis.active_certificates?.value ?? certVal,
-      verification_scans: kpis.verifications_successful?.value ?? 0,
+      verification_scans: kpis.verifications_total?.value ?? kpis.verifications_successful?.value ?? 0,
       verification_rate: 100,
       emails_sent: kpis.emails_sent?.value ?? 0,
       email_delivery_rate: kpis.delivery_rate?.value ?? 0,

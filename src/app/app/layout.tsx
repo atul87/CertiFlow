@@ -14,10 +14,21 @@ function AppLayoutShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { open: commandOpen, setOpen: setCommandOpen } = useCommandPalette();
 
-  // Close mobile sidebar on route change
+  // Close mobile sidebar on route change or Escape key
   useEffect(() => {
     setSidebarOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSidebarOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [sidebarOpen]);
 
   if (isLoading || !user) {
     return (
