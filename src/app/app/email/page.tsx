@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api, tokenStorage } from "@/lib/api-client";
+import { formatRelativeTime } from "@/lib/date";
 import type { EmailDelivery, EmailTemplate, EmailStatus, SuppressionEntry } from "@/types";
 
 // ─── Skeleton ─────────────────────────────────────────────────────────────────
@@ -105,7 +106,9 @@ function MiniKpi({ label, value, pct, color }: { label: string; value: number | 
       {pct !== undefined && (
         <div className="mt-3">
           <div className="flex justify-between text-[11px] mb-1">
-            <span className="text-[var(--color-text-tertiary)]">Rate</span>
+            <span className="text-[var(--color-text-tertiary)]">
+              {Number(value) === 0 ? "No sends yet" : "Delivery rate"}
+            </span>
             <span className="font-semibold">{pct}%</span>
           </div>
           <div className="w-full bg-gray-100 rounded-full h-1.5">
@@ -118,12 +121,9 @@ function MiniKpi({ label, value, pct, color }: { label: string; value: number | 
 }
 
 // ─── Template card ────────────────────────────────────────────────────────────
-function TemplateCard({ tmpl, onDelete }: { tmpl: EmailTemplate; onDelete: (id: string) => void }) {
+function TemplateCard({ tmpl, onDelete, onEdit }: { tmpl: EmailTemplate; onDelete: (id: string) => void; onEdit: (tmpl: EmailTemplate) => void }) {
   const [open, setOpen] = useState(false);
-  const relTime = (iso: string) => {
-    const d = (Date.now() - new Date(iso).getTime()) / 1000;
-    return d < 86400 ? `${Math.round(d / 3600)}h ago` : `${Math.round(d / 86400)}d ago`;
-  };
+  const relTime = formatRelativeTime;
   return (
     <div className="bg-white rounded-2xl border border-[var(--color-border)] shadow-xs p-5 hover:shadow-sm transition-shadow">
       <div className="flex items-start justify-between gap-2 mb-3">
@@ -142,7 +142,10 @@ function TemplateCard({ tmpl, onDelete }: { tmpl: EmailTemplate; onDelete: (id: 
               <>
                 <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
                 <div className="absolute right-0 top-full mt-1 z-20 w-36 bg-white border border-[var(--color-border)] rounded-xl shadow-lg py-1.5">
-                  <button className="flex items-center gap-2 w-full px-3.5 py-2 text-[13px] text-[var(--color-text)] hover:bg-gray-50">
+                  <button
+                    onClick={() => { setOpen(false); onEdit(tmpl); }}
+                    className="flex items-center gap-2 w-full px-3.5 py-2 text-[13px] text-[var(--color-text)] hover:bg-gray-50"
+                  >
                     <Edit3 className="w-3.5 h-3.5 text-gray-400" /> Edit
                   </button>
                   <button onClick={() => { setOpen(false); onDelete(tmpl.id); }} className="flex items-center gap-2 w-full px-3.5 py-2 text-[13px] text-red-600 hover:bg-red-50">
@@ -162,7 +165,7 @@ function TemplateCard({ tmpl, onDelete }: { tmpl: EmailTemplate; onDelete: (id: 
         ))}
       </div>
       <div className="pt-3 border-t border-[var(--color-border)] text-[11px] text-[var(--color-text-tertiary)] flex justify-between">
-        <span>{(tmpl.variables || []).length} variables</span>
+        <span>{(tmpl.variables || []).length} {(tmpl.variables || []).length === 1 ? "variable" : "variables"}</span>
         <span suppressHydrationWarning>Updated {relTime(tmpl.updated_at)}</span>
       </div>
     </div>
@@ -254,11 +257,77 @@ export default function EmailPage() {
   const deliveryRate = total ? Math.round((delivered / total) * 100) : 0;
   const openRate = delivered ? Math.round((opened / delivered) * 100) : 0;
 
-  const relTime = (iso: string) => {
-    const d = (Date.now() - new Date(iso).getTime()) / 1000;
-    if (d < 3600) return `${Math.round(d / 60)}m ago`;
-    if (d < 86400) return `${Math.round(d / 3600)}h ago`;
-    return `${Math.round(d / 86400)}d ago`;
+  const relTime = formatRelativeTime;
+  const [editingTmpl, setEditingTmpl] = useState<EmailTemplate | null>(null);
+  const [editForm, setEditForm] = useState({ name: "", subject: "", html_body: "" });
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [suppEmail, setSuppEmail] = useState("");
+  const [suppReason, setSuppReason] = useState("manual_opt_out");
+  const [addingSupp, setAddingSupp] = useState(false);
+
+  const openEditTemplate = (tmpl: EmailTemplate) => {
+    setEditingTmpl(tmpl);
+    setEditForm({
+      name: tmpl.name || "",
+      subject: tmpl.subject || "",
+      html_body: tmpl.html_body || "<p>Hello {{recipient_name}},</p>",
+    });
+  };
+
+  const handleUpdateTemplate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTmpl) return;
+    setSavingEdit(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      if (!tokenStorage.isDemoMode()) {
+        const updated = await api.email.updateTemplate(editingTmpl.id, {
+          name: editForm.name.trim(),
+          subject: editForm.subject.trim(),
+          html_body: editForm.html_body,
+        });
+        setTemplates((p) => p.map((t) => (t.id === editingTmpl.id ? updated : t)));
+      } else {
+        setTemplates((p) =>
+          p.map((t) =>
+            t.id === editingTmpl.id ? { ...t, ...editForm, updated_at: new Date().toISOString() } : t
+          )
+        );
+      }
+      setStatusMsg(`Email template "${editForm.name}" updated.`);
+      setEditingTmpl(null);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to update email template.");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleAddSuppression = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = suppEmail.trim().toLowerCase();
+    if (!clean) return;
+    setAddingSupp(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      if (!tokenStorage.isDemoMode()) {
+        const created = await api.email.addSuppression(clean, suppReason);
+        setSuppressions((p) => [created, ...p]);
+      } else {
+        setSuppressions((p) => [
+          { email: clean, reason: suppReason, created_at: new Date().toISOString() } as any,
+          ...p,
+        ]);
+      }
+      setSuppEmail("");
+      setStatusMsg(`Added ${clean} to suppression list.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to add email suppression.");
+    } finally {
+      setAddingSupp(false);
+    }
   };
 
   const filteredDeliveries = deliveries.filter(d => {
@@ -475,19 +544,18 @@ export default function EmailPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {loading ? (
             [1, 2].map(i => <div key={i} className="bg-white rounded-2xl border border-[var(--color-border)] p-5"><Skeleton className="h-28" /></div>)
+          ) : templates.length === 0 ? (
+            <button onClick={() => setShowCreateTmpl(true)}
+              className="bg-white rounded-2xl border-2 border-dashed border-[var(--color-border)] hover:border-blue-400 hover:bg-blue-50/20 transition-all group flex flex-col items-center justify-center gap-3 py-12">
+              <div className="w-10 h-10 rounded-xl border-2 border-dashed border-gray-200 group-hover:border-blue-400 flex items-center justify-center transition-colors">
+                <Plus className="w-5 h-5 text-gray-400 group-hover:text-blue-500" />
+              </div>
+              <p className="text-[13px] font-bold text-[var(--color-text-secondary)] group-hover:text-blue-600">Create First Template</p>
+            </button>
           ) : (
-            <>
-              <button onClick={() => setShowCreateTmpl(true)}
-                className="bg-white rounded-2xl border-2 border-dashed border-[var(--color-border)] hover:border-blue-400 hover:bg-blue-50/20 transition-all group flex flex-col items-center justify-center gap-3 py-12">
-                <div className="w-10 h-10 rounded-xl border-2 border-dashed border-gray-200 group-hover:border-blue-400 flex items-center justify-center transition-colors">
-                  <Plus className="w-5 h-5 text-gray-400 group-hover:text-blue-500" />
-                </div>
-                <p className="text-[13px] font-bold text-[var(--color-text-secondary)] group-hover:text-blue-600">New Template</p>
-              </button>
-              {templates.map(t => (
-                <TemplateCard key={t.id} tmpl={t} onDelete={handleDeleteTemplate} />
-              ))}
-            </>
+            templates.map(t => (
+              <TemplateCard key={t.id} tmpl={t} onDelete={handleDeleteTemplate} onEdit={openEditTemplate} />
+            ))
           )}
         </div>
       )}
@@ -499,6 +567,33 @@ export default function EmailPage() {
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
             <span>Emails in the suppression list will not be delivered. These addresses opted out, reported spam, or had hard bounces. Remove with caution.</span>
           </div>
+
+          <form onSubmit={handleAddSuppression} className="bg-white rounded-2xl border border-[var(--color-border)] p-4 flex flex-col sm:flex-row gap-3 items-end">
+            <div className="flex-1 w-full">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-tertiary)] mb-1">Suppress Email Address</label>
+              <input
+                type="email"
+                required
+                value={suppEmail}
+                onChange={e => setSuppEmail(e.target.value)}
+                placeholder="bounced.user@example.com"
+                className="w-full px-3 py-2 rounded-xl border border-[var(--color-border)] text-[13px]"
+              />
+            </div>
+            <div className="w-full sm:w-48">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-tertiary)] mb-1">Reason</label>
+              <select
+                value={suppReason}
+                onChange={e => setSuppReason(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-[var(--color-border)] text-[13px] bg-white"
+              >
+                <option value="manual_opt_out">Manual opt-out</option>
+                <option value="hard_bounce">Hard bounce</option>
+                <option value="spam_complaint">Spam complaint</option>
+              </select>
+            </div>
+            <Button type="submit" size="sm" loading={addingSupp}>Add Suppression</Button>
+          </form>
 
           <div className="bg-white rounded-2xl border border-[var(--color-border)] shadow-xs overflow-hidden">
             <div className="px-5 py-3 border-b border-[var(--color-border)] grid grid-cols-12 gap-3 text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-tertiary)] bg-gray-50">
@@ -577,6 +672,39 @@ export default function EmailPage() {
               <div className="flex gap-3">
                 <button type="button" onClick={() => setShowCreateTmpl(false)} className="flex-1 px-4 py-2.5 rounded-lg border border-[var(--color-border)] text-[13px] font-semibold text-[var(--color-text-secondary)] hover:bg-gray-50">Cancel</button>
                 <Button type="submit" loading={creating} className="flex-1 justify-center"><Mail className="w-3.5 h-3.5 mr-1.5" />Create</Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Template Modal */}
+      {editingTmpl && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={e => { if (e.target === e.currentTarget) setEditingTmpl(null); }}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg border border-[var(--color-border)]">
+            <div className="flex items-center justify-between px-6 py-5 border-b border-[var(--color-border)]">
+              <h2 className="text-[17px] font-bold text-[var(--color-text)]">Edit Email Template</h2>
+              <button onClick={() => setEditingTmpl(null)} aria-label="Close modal" className="text-gray-400 hover:text-gray-700 p-1.5 rounded-lg hover:bg-gray-100 text-[20px] leading-none">×</button>
+            </div>
+            <form onSubmit={handleUpdateTemplate} className="px-6 py-5 space-y-4">
+              <div>
+                <label className="block text-[12px] font-bold text-[var(--color-text)] mb-1.5">Template Name <span className="text-red-500">*</span></label>
+                <input required value={editForm.name} onChange={e => setEditForm(p => ({ ...p, name: e.target.value }))}
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[var(--color-border)] text-[14px] bg-[var(--color-background)] focus:outline-none focus:border-[var(--color-primary)] focus:bg-white transition-colors" />
+              </div>
+              <div>
+                <label className="block text-[12px] font-bold text-[var(--color-text)] mb-1.5">Subject Line <span className="text-red-500">*</span></label>
+                <input required value={editForm.subject} onChange={e => setEditForm(p => ({ ...p, subject: e.target.value }))}
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[var(--color-border)] text-[14px] bg-[var(--color-background)] focus:outline-none focus:border-[var(--color-primary)] focus:bg-white transition-colors" />
+              </div>
+              <div>
+                <label className="block text-[12px] font-bold text-[var(--color-text)] mb-1.5">HTML Body <span className="text-red-500">*</span></label>
+                <textarea required rows={6} value={editForm.html_body} onChange={e => setEditForm(p => ({ ...p, html_body: e.target.value }))}
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[var(--color-border)] font-mono text-[12px] bg-[var(--color-background)] focus:outline-none focus:border-[var(--color-primary)] focus:bg-white transition-colors" />
+              </div>
+              <div className="flex gap-3">
+                <button type="button" onClick={() => setEditingTmpl(null)} className="flex-1 px-4 py-2.5 rounded-lg border border-[var(--color-border)] text-[13px] font-semibold text-[var(--color-text-secondary)] hover:bg-gray-50">Cancel</button>
+                <Button type="submit" loading={savingEdit} className="flex-1 justify-center">Save Changes</Button>
               </div>
             </form>
           </div>

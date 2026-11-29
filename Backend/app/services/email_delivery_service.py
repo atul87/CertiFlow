@@ -131,7 +131,7 @@ class EmailDeliveryService:
 
         # 7. Generate URLs
         verification_code = cert.get("verification_code") or cert.get("certificate_number", "")
-        verification_url = f"{settings.BASE_URL}/verify/{verification_code}"
+        verification_url = f"{settings.APP_BASE_URL.rstrip('/')}/verify/{verification_code}"
         download_url = SignedUrlService.generate_signed_download_url(
             certificate_id=cert["id"],
             organization_id=org_id,

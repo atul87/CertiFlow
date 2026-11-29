@@ -56,3 +56,20 @@ class AnalyticsCacheService:
             logger.debug(f"[AnalyticsCache] Redis set error: {e}")
 
         return result
+
+    @classmethod
+    async def invalidate_org(cls, org_id: str) -> None:
+        """Clear cached analytics buckets for an organization so fresh metrics appear immediately."""
+        if not org_id:
+            return
+        try:
+            from app.queue.redis import QueueManager
+            pool = QueueManager._pool
+            if not pool:
+                return
+            pattern = f"analytics:{org_id}:*"
+            keys = [k async for k in pool.scan_iter(match=pattern, count=100)]
+            if keys:
+                await pool.delete(*keys)
+        except Exception as e:
+            logger.debug(f"[AnalyticsCache] Redis invalidate error: {e}")

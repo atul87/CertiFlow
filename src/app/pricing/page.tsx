@@ -16,7 +16,7 @@ export default function PricingPage() {
   // ROI Calculator Math:
   // Manual time: 3 mins per cert in Canva/Photoshop
   // Total manual hours = (certs * 3) / 60
-  // Value of designer/coordinator time = $35/hr
+  // Value of designer/coordinator time = ₹1,500/hr
   const manualHours = Math.round((certsPerMonth * 3) / 60);
   const manualCost = manualHours * 35;
   const certiflowCost = 39; // Pro plan
@@ -94,7 +94,7 @@ export default function PricingPage() {
                     </span>
                   </div>
                   <p className="text-[11px] text-gray-400 border-t border-gray-200 pt-2">
-                    Calculated against standard 3-min manual Photoshop/Canva export workflow at $35/hr labor value.
+                    Calculated against standard 3-min manual Photoshop/Canva export workflow at ₹1,500/hr labor value.
                   </p>
                 </div>
               </div>

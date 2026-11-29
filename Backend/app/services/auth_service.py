@@ -533,11 +533,37 @@ class AuthService:
         )
 
     @classmethod
-    async def update_profile(cls, user_id: str, name: str) -> UserResponse:
-        clean_name = name.strip()
-        if len(clean_name) < 2:
-            raise ValidationError(message="Name must be at least 2 characters long", code="INVALID_NAME")
-        updated = await UserRepository.update(user_id, {"name": clean_name})
+    async def update_profile(
+        cls,
+        user_id: str,
+        name: Optional[str] = None,
+        phone: Optional[str] = None,
+        location: Optional[str] = None,
+        bio: Optional[str] = None,
+        avatar_url: Optional[str] = None,
+    ) -> UserResponse:
+        updates: Dict[str, Any] = {}
+        if name is not None:
+            clean_name = name.strip()
+            if len(clean_name) < 2:
+                raise ValidationError(message="Name must be at least 2 characters long", code="INVALID_NAME")
+            updates["name"] = clean_name
+        if phone is not None:
+            updates["phone"] = phone.strip()
+        if location is not None:
+            updates["location"] = location.strip()
+        if bio is not None:
+            updates["bio"] = bio.strip()
+        if avatar_url is not None:
+            updates["avatar_url"] = avatar_url.strip()
+
+        if not updates:
+            existing = await UserRepository.get_by_id(user_id)
+            if not existing:
+                raise NotFoundError(message="User not found", code="USER_NOT_FOUND")
+            return UserResponse(**existing)
+
+        updated = await UserRepository.update(user_id, updates)
         if not updated:
             raise NotFoundError(message="User not found", code="USER_NOT_FOUND")
         return UserResponse(**updated)

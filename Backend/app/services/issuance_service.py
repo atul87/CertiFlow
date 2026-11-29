@@ -94,6 +94,9 @@ class IssuanceService:
             import_id=request.import_id,
             total=len(valid_rows),
             created_by=user_id,
+            name=request.name,
+            send_email=request.send_email,
+            priority=request.priority,
         )
         job_id = job_doc["id"]
 

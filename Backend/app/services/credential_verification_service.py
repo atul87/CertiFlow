@@ -1,7 +1,10 @@
 from __future__ import annotations
 import logging
+import threading
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional
+from app.credentials.canonicalizer import canonicalize_json
+from app.credentials.signers.ed25519_signer import Ed25519Signer
 from app.repositories.credential_repository import CredentialRepository
 from app.repositories.issuer_repository import IssuerRepository
 from app.repositories.achievement_repository import AchievementRepository
@@ -15,6 +18,50 @@ logger = logging.getLogger(__name__)
 
 
 class CredentialVerificationService:
+    _sample_lock = threading.Lock()
+    _sample_vc_cache: Optional[Dict[str, Any]] = None
+
+    @classmethod
+    def get_sample_signed_vc(cls) -> Dict[str, Any]:
+        """Return a deterministically valid Ed25519-signed W3C VC v2.0 sample document."""
+        if cls._sample_vc_cache is not None:
+            return dict(cls._sample_vc_cache)
+        with cls._sample_lock:
+            if cls._sample_vc_cache is not None:
+                return dict(cls._sample_vc_cache)
+            pub_pem, enc_priv = Ed25519Signer.generate_keypair()
+            now_iso = datetime.now(timezone.utc).isoformat()
+            unsigned_doc: Dict[str, Any] = {
+                "@context": ["https://www.w3.org/ns/credentials/v2"],
+                "id": "urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6",
+                "type": ["VerifiableCredential", "CertificationCredential"],
+                "issuer": {
+                    "id": "did:web:certiflow.io:sample",
+                    "name": "CertiFlow Reference Academy",
+                },
+                "validFrom": now_iso,
+                "credentialSubject": {
+                    "id": "urn:uuid:9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+                    "name": "Sample Recipient",
+                    "hasCertification": {
+                        "name": "Distributed Systems & Applied Cryptography",
+                        "certificateNumber": "CF-SAMPLE-2026",
+                    },
+                },
+            }
+            canonical_bytes = canonicalize_json(unsigned_doc)
+            sig_b64 = Ed25519Signer.sign_bytes(canonical_bytes, enc_priv)
+            unsigned_doc["proof"] = {
+                "type": "Ed25519Signature2020",
+                "created": now_iso,
+                "verificationMethod": "did:web:certiflow.io:sample#sample-ed25519",
+                "proofPurpose": "assertionMethod",
+                "proofValue": sig_b64,
+                "publicKeyPem": pub_pem,
+            }
+            cls._sample_vc_cache = unsigned_doc
+            return dict(cls._sample_vc_cache)
+
     @classmethod
     async def verify_by_credential_id(cls, credential_id: str) -> Dict[str, Any]:
         """

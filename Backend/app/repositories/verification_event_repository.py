@@ -42,6 +42,9 @@ class VerificationEventRepository:
         }
         res = await cls._collection().insert_one(doc)
         doc["_id"] = res.inserted_id
+        if organization_id:
+            from app.services.analytics.cache_service import AnalyticsCacheService
+            await AnalyticsCacheService.invalidate_org(str(organization_id))
         return cls._serialize(doc)
 
     @classmethod

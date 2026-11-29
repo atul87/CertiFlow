@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import Link from "next/link";
 import {
   Bell,
   AlertCircle,
@@ -10,6 +11,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { api, tokenStorage } from "@/lib/api-client";
+import { formatRelativeTime } from "@/lib/date";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 export type NotificationType = "success" | "info" | "warning" | "error";
@@ -37,11 +39,7 @@ const TYPE_CONFIG: Record<NotificationType, { Icon: React.ComponentType<{ classN
 };
 
 function relTime(iso: string) {
-  const d = (Date.now() - new Date(iso).getTime()) / 1000;
-  if (d < 60) return "just now";
-  if (d < 3600) return `${Math.round(d / 60)}m ago`;
-  if (d < 86400) return `${Math.round(d / 3600)}h ago`;
-  return `${Math.round(d / 86400)}d ago`;
+  return formatRelativeTime(iso);
 }
 
 // ─── Notification item ────────────────────────────────────────────────────────
@@ -139,7 +137,7 @@ export function NotificationBell({ _isSidebarOpen = false }: { _isSidebarOpen?: 
     setOpen(false);
   }, []);
 
-  // Close on outside click
+  // Close on outside click or Escape key
   useEffect(() => {
     if (!open) return;
     const handler = (e: MouseEvent) => {
@@ -149,8 +147,18 @@ export function NotificationBell({ _isSidebarOpen = false }: { _isSidebarOpen?: 
         setOpen(false);
       }
     };
-    setTimeout(() => document.addEventListener("mousedown", handler), 100);
-    return () => document.removeEventListener("mousedown", handler);
+    const keyHandler = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+      }
+    };
+    const timer = setTimeout(() => document.addEventListener("mousedown", handler), 100);
+    window.addEventListener("keydown", keyHandler);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("mousedown", handler);
+      window.removeEventListener("keydown", keyHandler);
+    };
   }, [open]);
 
   return (
@@ -158,6 +166,8 @@ export function NotificationBell({ _isSidebarOpen = false }: { _isSidebarOpen?: 
       <button
         id="notification-bell"
         onClick={() => setOpen(o => !o)}
+        aria-expanded={open}
+        aria-haspopup="dialog"
         className={`relative w-9 h-9 rounded-xl flex items-center justify-center transition-colors ${open ? "bg-[var(--color-primary-subtle)] text-[var(--color-primary)]" : "text-gray-400 hover:text-[var(--color-text)] hover:bg-gray-100"}`}
         aria-label={`Notifications${unread > 0 ? ` (${unread} unread)` : ""}`}
       >
@@ -172,7 +182,10 @@ export function NotificationBell({ _isSidebarOpen = false }: { _isSidebarOpen?: 
       {open && (
         <div
           id="notification-panel"
-          className="absolute right-0 top-full mt-2 w-[360px] bg-white border border-[var(--color-border)] rounded-2xl shadow-xl overflow-hidden z-50"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Notifications"
+          className="absolute right-0 top-full mt-2 w-[min(360px,calc(100vw-1.5rem))] bg-white border border-[var(--color-border)] rounded-2xl shadow-xl overflow-hidden z-50"
         >
           {/* Header */}
           <div className="flex items-center justify-between px-4 py-3.5 border-b border-[var(--color-border)]">
@@ -207,9 +220,13 @@ export function NotificationBell({ _isSidebarOpen = false }: { _isSidebarOpen?: 
           {/* Footer */}
           {notifications.length > 0 && (
             <div className="px-4 py-3 border-t border-[var(--color-border)] text-center">
-              <button className="text-[12px] font-semibold text-[var(--color-primary)] hover:underline flex items-center gap-1 mx-auto">
+              <Link
+                href="/app/analytics"
+                onClick={() => setOpen(false)}
+                className="text-[12px] font-semibold text-[var(--color-primary)] hover:underline flex items-center gap-1 mx-auto justify-center"
+              >
                 View all activity <ChevronRight className="w-3 h-3" />
-              </button>
+              </Link>
             </div>
           )}
         </div>

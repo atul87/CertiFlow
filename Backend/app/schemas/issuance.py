@@ -39,6 +39,9 @@ class ZipStatus(str, Enum):
 class IssuanceJobCreateRequest(BaseModel):
     import_id: str = Field(..., description="ID of the validated import")
     template_version_id: str = Field(..., description="ID of the published template version")
+    name: Optional[str] = Field(None, max_length=120, description="Optional human-readable batch name")
+    send_email: bool = Field(False, description="Whether to automatically email recipients on issuance")
+    priority: str = Field("normal", description="Job processing priority")
 
 
 class IssuanceJobResponse(BaseModel):
@@ -47,6 +50,9 @@ class IssuanceJobResponse(BaseModel):
     template_id: str
     template_version_id: str
     import_id: str
+    name: Optional[str] = None
+    send_email: bool = False
+    priority: str = "normal"
     status: str
     total: int = 0
     pending: int = 0

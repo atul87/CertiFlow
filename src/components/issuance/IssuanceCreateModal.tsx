@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { X, Zap, Award, FileSpreadsheet, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Template, ImportRecord } from "@/types";
@@ -10,6 +10,7 @@ interface IssuanceCreateModalProps {
   onClose: () => void;
   templates: Template[];
   imports: ImportRecord[];
+  initialTemplateId?: string;
   onCreateJob: (payload: {
     template_id: string;
     import_id?: string;
@@ -25,14 +26,27 @@ export function IssuanceCreateModal({
   onClose,
   templates,
   imports,
+  initialTemplateId,
   onCreateJob,
   loading,
 }: IssuanceCreateModalProps) {
-  const [selectedTemplate, setSelectedTemplate] = useState(templates[0]?.id || "");
+  const [selectedTemplate, setSelectedTemplate] = useState(initialTemplateId || templates[0]?.id || "");
   const [selectedImport, setSelectedImport] = useState(imports[0]?.id || "");
   const [jobName, setJobName] = useState("");
   const [sendEmail, setSendEmail] = useState(true);
   const [priority, setPriority] = useState<"normal" | "high">("normal");
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (initialTemplateId && templates.some((t) => t.id === initialTemplateId)) {
+      setSelectedTemplate(initialTemplateId);
+    } else if (!selectedTemplate && templates.length > 0) {
+      setSelectedTemplate(templates[0].id);
+    }
+    if (!selectedImport && imports.length > 0) {
+      setSelectedImport(imports[0].id);
+    }
+  }, [isOpen, initialTemplateId, templates, imports, selectedTemplate, selectedImport]);
 
   if (!isOpen) return null;
 

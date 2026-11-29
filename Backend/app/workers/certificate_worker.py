@@ -122,10 +122,14 @@ async def generate_bulk_certificates_task(
                 await IssuanceItemRepository.mark_completed(item_id, cert_res.id)
                 batch_completed += 1
 
-                # P6: Auto-email using cached organization email settings (P12.15)
+                # P6: Auto-email using job flag or cached organization email settings (P12.15)
                 try:
-                    from app.services.email_service import EmailService
-                    if email_settings and email_settings.get("auto_email_on_issuance"):
+                    should_email = bool(job.get("send_email")) or bool(
+                        email_settings and email_settings.get("auto_email_on_issuance")
+                    )
+                    recipient_email = (cert_res.recipient or {}).get("email") if hasattr(cert_res, "recipient") else None
+                    if should_email and recipient_email:
+                        from app.services.email_service import EmailService
                         await EmailService.send_certificate_email(
                             certificate_id=cert_res.id,
                             org_id=org_id,

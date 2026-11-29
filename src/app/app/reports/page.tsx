@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api, tokenStorage, orgStorage } from "@/lib/api-client";
+import { formatRelativeTime } from "@/lib/date";
 import type { Report, ReportType } from "@/types";
 
 // ─── Skeleton ─────────────────────────────────────────────────────────────────
@@ -176,12 +177,7 @@ export default function ReportsPage() {
     }
   };
 
-  const relTime = (iso: string) => {
-    const d = (Date.now() - new Date(iso).getTime()) / 1000;
-    if (d < 3600) return `${Math.round(d / 60)}m ago`;
-    if (d < 86400) return `${Math.round(d / 3600)}h ago`;
-    return `${Math.round(d / 86400)}d ago`;
-  };
+  const relTime = formatRelativeTime;
 
   return (
     <div className="p-6 lg:p-8 space-y-6 max-w-screen-xl mx-auto">
@@ -235,7 +231,7 @@ export default function ReportsPage() {
         <div className="px-5 py-4 border-b border-[var(--color-border)] flex items-center justify-between">
           <div>
             <h3 className="text-[15px] font-bold text-[var(--color-text)]">Generated Reports</h3>
-            <p className="text-[12px] text-[var(--color-text-secondary)] mt-0.5">Reports are retained for 90 days</p>
+            <p className="text-[12px] text-[var(--color-text-secondary)] mt-0.5">Reports are retained for 24 hours</p>
           </div>
           <span className="text-[12px] font-semibold text-[var(--color-text-tertiary)]">{reports.length} reports</span>
         </div>

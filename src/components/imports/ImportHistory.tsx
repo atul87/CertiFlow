@@ -4,18 +4,21 @@ import { useState, useEffect, useCallback } from "react";
 import { FileSpreadsheet, Clock, RefreshCw } from "lucide-react";
 import { api } from "@/lib/api";
 import { tokenStorage } from "@/lib/api-client";
+import { formatRelativeTime } from "@/lib/date";
 import type { ImportRecord } from "@/types";
 
 function Skeleton({ className = "" }: { className?: string }) {
   return <div className={`animate-pulse bg-gray-100 rounded-lg ${className}`} />;
 }
 
-export function ImportHistory() {
+export function ImportHistory({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
   const [imports, setImports] = useState<ImportRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
+    setErrorMsg(null);
     if (tokenStorage.isDemoMode()) {
       setImports([
         {
@@ -37,42 +40,9 @@ export function ImportHistory() {
     try {
       const res = await api.imports.list({ limit: 20 });
       setImports(res?.items || (Array.isArray(res) ? res : []));
-    } catch {
-      setImports([
-        {
-          id: "imp-001",
-          original_filename: "students_batch_01.xlsx",
-          status: "confirmed",
-          total_rows: 5000,
-          valid_rows: 4932,
-          invalid_rows: 68,
-          column_headers: ["Student Name", "Email", "Course", "Date"],
-          created_at: "2026-09-27T12:00:00.000Z",
-          updated_at: "2026-09-27T12:00:00.000Z",
-        } as ImportRecord,
-        {
-          id: "imp-002",
-          original_filename: "hackathon_participants.csv",
-          status: "confirmed",
-          total_rows: 620,
-          valid_rows: 620,
-          invalid_rows: 0,
-          column_headers: ["Name", "Email", "Project"],
-          created_at: "2026-09-22T10:00:00.000Z",
-          updated_at: "2026-09-22T10:00:00.000Z",
-        } as ImportRecord,
-        {
-          id: "imp-003",
-          original_filename: "workshop_q3.csv",
-          status: "failed",
-          total_rows: 1200,
-          valid_rows: 0,
-          invalid_rows: 1200,
-          column_headers: [],
-          created_at: "2026-09-19T09:30:00.000Z",
-          updated_at: "2026-09-19T09:30:00.000Z",
-        } as ImportRecord,
-      ]);
+    } catch (err) {
+      setImports([]);
+      setErrorMsg(err instanceof Error ? err.message : "Failed to load import history.");
     } finally {
       setLoading(false);
     }
@@ -80,6 +50,14 @@ export function ImportHistory() {
 
   useEffect(() => {
     load();
+  }, [load, refreshTrigger]);
+
+  useEffect(() => {
+    const onChanged = () => {
+      load();
+    };
+    window.addEventListener("certiflow:imports-changed", onChanged);
+    return () => window.removeEventListener("certiflow:imports-changed", onChanged);
   }, [load]);
 
   const statusColors: Record<string, string> = {
@@ -90,12 +68,7 @@ export function ImportHistory() {
     analyzing: "bg-indigo-50 text-indigo-700 border-indigo-200",
   };
 
-  const relTime = (iso: string) => {
-    const d = (Date.now() - new Date(iso).getTime()) / 1000;
-    if (d < 3600) return `${Math.round(d / 60)}m ago`;
-    if (d < 86400) return `${Math.round(d / 3600)}h ago`;
-    return `${Math.round(d / 86400)}d ago`;
-  };
+  const relTime = formatRelativeTime;
 
   return (
     <div className="bg-white rounded-2xl border border-[var(--color-border)] shadow-xs overflow-hidden">
@@ -113,6 +86,13 @@ export function ImportHistory() {
           <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
         </button>
       </div>
+
+      {errorMsg && (
+        <div className="px-5 py-3 bg-red-50 border-b border-red-200 text-[12px] text-red-700 flex items-center justify-between">
+          <span>{errorMsg}</span>
+          <button onClick={load} className="font-semibold hover:underline">Retry</button>
+        </div>
+      )}
 
       {loading ? (
         <div className="divide-y divide-[var(--color-border)]">

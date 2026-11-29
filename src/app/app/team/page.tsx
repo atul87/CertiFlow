@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api, tokenStorage } from "@/lib/api-client";
+import { formatRelativeTime } from "@/lib/date";
 import { useAuth } from "@/features/auth/auth-guard";
 import type { Member, Invitation, MemberRole } from "@/types";
 
@@ -71,13 +72,7 @@ function MemberRow({ member, isCurrentUser, onRoleChange, onRemove }: {
   const [menuOpen, setMenuOpen] = useState(false);
   const [roleOpen, setRoleOpen] = useState(false);
 
-  const relTime = (iso: string) => {
-    const d = (Date.now() - new Date(iso).getTime()) / 1000;
-    if (d < 120) return "Just now";
-    if (d < 3600) return `${Math.round(d / 60)}m ago`;
-    if (d < 86400) return `${Math.round(d / 3600)}h ago`;
-    return `${Math.round(d / 86400)}d ago`;
-  };
+  const relTime = formatRelativeTime;
 
   return (
     <div className="px-5 py-4 flex items-center gap-4 hover:bg-gray-50/50 transition-colors">
@@ -488,17 +483,18 @@ export default function TeamPage() {
               </div>
               <div className="divide-y divide-[var(--color-border)]">
                 {invitations.map(inv => {
-                  const expired = new Date(inv.expires_at) < new Date();
+                  const expMs = new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(inv.expires_at) ? inv.expires_at : `${inv.expires_at}Z`).getTime();
+                  const expired = expMs < Date.now();
                   const relExpiry = () => {
-                    const d = (new Date(inv.expires_at).getTime() - Date.now()) / 1000;
+                    const d = (expMs - Date.now()) / 1000;
                     if (d < 0) return "Expired";
-                    if (d < 86400) return `${Math.round(d / 3600)}h left`;
-                    return `${Math.round(d / 86400)}d left`;
+                    if (d < 86400) return `${Math.max(1, Math.floor(d / 3600))}h left`;
+                    return `${Math.max(1, Math.floor(d / 86400))}d left`;
                   };
                   return (
                     <div key={inv.id} className="px-5 py-3.5 grid grid-cols-12 gap-3 items-center hover:bg-gray-50/50">
                       <div className="col-span-4">
-                        <p className="text-[13px] font-semibold text-[var(--color-text)] font-mono">{inv.email}</p>
+                        <p className="text-[13px] font-semibold text-[var(--color-text)] font-mono truncate">{inv.email}</p>
                       </div>
                       <div className="col-span-2"><RoleBadge role={inv.role} /></div>
                       <div className="col-span-2">
@@ -510,10 +506,10 @@ export default function TeamPage() {
                         <span className={`text-[11px] font-medium ${expired ? "text-red-500" : "text-[var(--color-text-tertiary)]"}`} suppressHydrationWarning>{relExpiry()}</span>
                       </div>
                       <div className="col-span-2 flex items-center justify-end gap-1">
-                        <button onClick={() => handleResendInvite(inv.id)} title="Resend" className="p-1.5 rounded-lg text-gray-300 hover:text-blue-600 hover:bg-blue-50 transition-colors">
+                        <button onClick={() => handleResendInvite(inv.id)} aria-label={`Resend invitation to ${inv.email}`} title="Resend" className="p-1.5 rounded-lg text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-colors">
                           <Send className="w-3.5 h-3.5" />
                         </button>
-                        <button onClick={() => handleCancelInvite(inv.id)} title="Cancel" className="p-1.5 rounded-lg text-gray-300 hover:text-red-500 hover:bg-red-50 transition-colors">
+                        <button onClick={() => handleCancelInvite(inv.id)} aria-label={`Cancel invitation to ${inv.email}`} title="Cancel" className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors">
                           <XCircle className="w-3.5 h-3.5" />
                         </button>
                       </div>

@@ -94,7 +94,7 @@ export default function AppDashboard() {
   const mergedStats = stats
     ? {
         ...stats,
-        quota_remaining: stats.quota_remaining || Math.max(0, quotaLimit - quotaUsed),
+        quota_remaining: stats.quota_remaining || (quotaLimit < 0 ? 0 : Math.max(0, quotaLimit - quotaUsed)),
         quota_used_pct: stats.quota_used_pct || Math.round(usage?.certificates?.percent ?? 0),
       }
     : undefined;
@@ -104,12 +104,11 @@ export default function AppDashboard() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-[12px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 uppercase tracking-wider">
+          <div className="flex flex-wrap items-center gap-2 mb-1">
+            <span className="text-[12px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 tracking-wide">
               {currentOrganization?.name || "Workspace"}
             </span>
-            <span className="text-[12px] text-[var(--color-text-tertiary)]">•</span>
-            <span className="text-[12px] text-[var(--color-text-secondary)] font-medium">
+            <span className="text-[12px] px-2 py-0.5 rounded-md bg-gray-100 text-[var(--color-text-secondary)] font-medium capitalize">
               {currentOrganization?.plan || usage?.plan || "Free"} Plan
             </span>
           </div>
@@ -122,7 +121,7 @@ export default function AppDashboard() {
         </div>
 
         {/* Top Actions */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             onClick={handleRefresh}
             title="Refresh dashboard metrics"

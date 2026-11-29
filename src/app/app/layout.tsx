@@ -5,10 +5,11 @@ import { usePathname } from "next/navigation";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { AppHeader } from "@/components/layout/app-header";
 import { CommandPalette, useCommandPalette } from "@/components/ui/command-palette";
-import { AuthProvider } from "@/features/auth/auth-guard";
+import { AuthProvider, useAuth } from "@/features/auth/auth-guard";
 import { OrganizationProvider } from "@/features/organization/organization-context";
 
 function AppLayoutShell({ children }: { children: React.ReactNode }) {
+  const { user, isLoading } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const pathname = usePathname();
   const { open: commandOpen, setOpen: setCommandOpen } = useCommandPalette();
@@ -17,6 +18,14 @@ function AppLayoutShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setSidebarOpen(false);
   }, [pathname]);
+
+  if (isLoading || !user) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[var(--color-background)]">
+        <div className="w-8 h-8 border-2 border-[var(--color-primary)] border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-screen overflow-hidden bg-[var(--color-background)]">

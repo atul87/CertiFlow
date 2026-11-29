@@ -203,7 +203,17 @@ export default function OnboardingPage() {
             <Button
               size="lg"
               className="w-full justify-center h-12 text-[15px] shadow-md"
-              onClick={() => router.push("/app")}
+              onClick={() => {
+                try {
+                  localStorage.setItem(
+                    "certiflow_onboarding",
+                    JSON.stringify({ role: selectedRole, goal: selectedGoal, completedAt: new Date().toISOString() })
+                  );
+                } catch {
+                  // ignore storage restrictions
+                }
+                router.push("/app/templates?create=1");
+              }}
             >
               <Sparkles className="w-4 h-4 mr-1.5" />
               Create Your First Project

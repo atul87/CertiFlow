@@ -83,6 +83,15 @@ export function DemoVideoModal({ isOpen, onClose }: DemoVideoModalProps) {
     return () => clearInterval(interval);
   }, [isOpen, isPlaying]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const currentScene = scenes.find((s) => seconds >= s.range[0] && seconds < s.range[1]) || scenes[0];
@@ -97,6 +106,9 @@ export function DemoVideoModal({ isOpen, onClose }: DemoVideoModalProps) {
         onClick={onClose}
       >
         <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-label="CertiFlow 60-Second Product Walkthrough"
           initial={{ scale: 0.95, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           exit={{ scale: 0.95, opacity: 0 }}

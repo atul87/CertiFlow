@@ -120,6 +120,40 @@ class WebhookRepository:
         res = await cls._endpoints().delete_one({"_id": eid, "organization_id": oid})
         return res.deleted_count > 0
 
+    @classmethod
+    async def get_endpoint_delivery_stats(cls, org_id: str) -> Dict[str, Dict[str, Any]]:
+        """Aggregate total deliveries, success rate, and latest trigger timestamp per webhook endpoint."""
+        try:
+            oid = ObjectId(org_id)
+        except Exception:
+            return {}
+        pipeline = [
+            {"$match": {"organization_id": oid}},
+            {
+                "$group": {
+                    "_id": "$webhook_endpoint_id",
+                    "delivery_count": {"$sum": 1},
+                    "delivered_count": {"$sum": {"$cond": [{"$eq": ["$status", "delivered"]}, 1, 0]}},
+                    "last_triggered_at": {"$max": "$created_at"},
+                }
+            },
+        ]
+        rows = await cls._deliveries().aggregate(pipeline).to_list(length=200)
+        stats: Dict[str, Dict[str, Any]] = {}
+        for row in rows:
+            eid = str(row["_id"])
+            total = int(row.get("delivery_count", 0))
+            ok = int(row.get("delivered_count", 0))
+            last_dt = row.get("last_triggered_at")
+            if isinstance(last_dt, datetime) and last_dt.tzinfo is None:
+                last_dt = last_dt.replace(tzinfo=timezone.utc)
+            stats[eid] = {
+                "delivery_count": total,
+                "success_rate": round((ok / total) * 100.0, 1) if total > 0 else 100.0,
+                "last_triggered_at": last_dt,
+            }
+        return stats
+
     # ---------------------------------------------------------------------------
     # Webhook Events
     # ---------------------------------------------------------------------------

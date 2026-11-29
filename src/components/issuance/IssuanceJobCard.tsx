@@ -14,6 +14,7 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { api, tokenStorage, orgStorage } from "@/lib/api-client";
+import { formatRelativeTime } from "@/lib/date";
 import type { IssuanceJob } from "@/types";
 import { IssuanceStatusBadge, ISSUANCE_STATUS_CONFIG } from "./IssuanceStatusBadge";
 
@@ -63,12 +64,7 @@ export function IssuanceJobCard({
       setDownloadingZip(false);
     }
   };
-  const relTime = (iso: string) => {
-    const d = (Date.now() - new Date(iso).getTime()) / 1000;
-    if (d < 3600) return `${Math.round(d / 60)}m ago`;
-    if (d < 86400) return `${Math.round(d / 3600)}h ago`;
-    return `${Math.round(d / 86400)}d ago`;
-  };
+  const relTime = formatRelativeTime;
 
   const progressColor =
     job.status === "failed"
@@ -107,7 +103,7 @@ export function IssuanceJobCard({
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className="text-[14px] font-bold text-[var(--color-text)] truncate">
-                {job.template_name || job.name || `Job ${job.id.slice(0, 8)}`}
+                {job.name || job.template_name || `Batch #${job.id.slice(-6).toUpperCase()}`}
               </h3>
               <IssuanceStatusBadge status={job.status} />
               {job.priority === "high" && (

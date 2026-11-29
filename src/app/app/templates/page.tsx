@@ -105,7 +105,7 @@ function TemplateMenu({
               </button>
             )}
 
-            {template.status === "published" && (
+            {(template.status === "published" || template.status === "draft") && (
               <button
                 onClick={() => { setOpen(false); onAction("archive", template.id); }}
                 className="flex items-center gap-2.5 w-full px-3.5 py-2 text-[13px] text-amber-700 hover:bg-amber-50"
@@ -139,16 +139,19 @@ function TemplateCard({
   onAction: (action: string, id: string) => void;
 }) {
   const relTime = (iso: string) => {
-    const diff = (Date.now() - new Date(iso).getTime()) / 1000;
-    if (diff < 3600) return `${Math.round(diff / 60)}m ago`;
-    if (diff < 86400) return `${Math.round(diff / 3600)}h ago`;
-    return `${Math.round(diff / 86400)}d ago`;
+    if (!iso) return "—";
+    const norm = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso) ? iso : `${iso}Z`;
+    const diff = Math.max(0, (Date.now() - new Date(norm).getTime()) / 1000);
+    if (diff < 60) return "just now";
+    if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+    if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+    return `${Math.floor(diff / 86400)}d ago`;
   };
 
   return (
     <div className="bg-white rounded-2xl border border-[var(--color-border)] shadow-xs hover:shadow-md hover:border-[var(--color-border-hover)] transition-all group overflow-hidden">
       {/* Certificate preview thumbnail */}
-      <Link href={`/app/projects/${template.id}/editor`}>
+      <Link href={`/app/templates/${template.id}/editor`}>
         <div className="relative h-40 bg-gradient-to-br from-indigo-50 via-purple-50/50 to-blue-50 border-b border-[var(--color-border)] overflow-hidden">
           {template.thumbnail_url ? (
             /* eslint-disable-next-line @next/next/no-img-element */
@@ -182,7 +185,7 @@ function TemplateCard({
       {/* Card body */}
       <div className="p-4">
         <div className="flex items-start justify-between gap-2">
-          <Link href={`/app/projects/${template.id}/editor`} className="flex-1 min-w-0">
+          <Link href={`/app/templates/${template.id}/editor`} className="flex-1 min-w-0">
             <h3 className="text-[14px] font-bold text-[var(--color-text)] truncate group-hover:text-[var(--color-primary)] transition-colors">
               {template.name}
             </h3>
@@ -211,7 +214,7 @@ function TemplateCard({
         {/* CTA */}
         <div className="flex gap-2 mt-3">
           <Link
-            href={`/app/projects/${template.id}/editor`}
+            href={`/app/templates/${template.id}/editor`}
             className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-[12px] font-semibold bg-[var(--color-primary-subtle)] text-[var(--color-primary)] hover:bg-[var(--color-primary-light)] transition-colors"
           >
             <Edit3 className="w-3.5 h-3.5" />
@@ -523,6 +526,15 @@ export default function TemplatesPage() {
 
   useEffect(() => { loadTemplates(); }, [loadTemplates]);
 
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get("create") === "1") {
+        setShowCreate(true);
+      }
+    }
+  }, []);
+
   const handleAction = async (action: string, id: string) => {
     setActionLoading(id);
     setErrorMsg(null);
@@ -752,8 +764,7 @@ export default function TemplatesPage() {
           onCreated={(t) => {
             setTemplates((prev) => [t, ...prev]);
             setShowCreate(false);
-            // Navigate to editor
-            router.push(`/app/projects/${t.id}/editor`);
+            router.push(`/app/templates/${t.id}/editor`);
           }}
         />
       )}

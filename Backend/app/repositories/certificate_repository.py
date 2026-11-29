@@ -198,7 +198,11 @@ class CertificateRepository:
 
         query: Dict[str, Any] = {"organization_id": oid}
         if status:
-            query["status"] = status
+            norm_status = status.strip().lower()
+            if norm_status == "active":
+                query["status"] = {"$in": ["active", "generated", "issued"]}
+            else:
+                query["status"] = status
         if template_id:
             try:
                 query["template_id"] = ObjectId(template_id)

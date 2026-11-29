@@ -19,8 +19,199 @@ import {
   History,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { api } from "@/lib/api";
+import { api, tokenStorage } from "@/lib/api-client";
 import { Template } from "@/types";
+
+function TemplateVersionsSection({
+  templateId,
+  activeVersionId,
+  versionNumber,
+}: {
+  templateId: string;
+  activeVersionId?: string;
+  versionNumber: number;
+}) {
+  const [versions, setVersions] = useState<any[]>([]);
+  const [loadingVersions, setLoadingVersions] = useState(true);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (tokenStorage.isDemoMode()) {
+      setVersions([
+        {
+          id: activeVersionId || "ver-1",
+          version_number: versionNumber,
+          status: "published",
+          created_at: new Date().toISOString(),
+        },
+      ]);
+      setLoadingVersions(false);
+      return;
+    }
+
+    setLoadingVersions(true);
+    setErr(null);
+    api.templates
+      .listVersions(templateId)
+      .then((list) => {
+        if (!cancelled) setVersions(Array.isArray(list) ? list : []);
+      })
+      .catch((e) => {
+        if (!cancelled) setErr(e instanceof Error ? e.message : "Failed to load version history.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingVersions(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [templateId, activeVersionId, versionNumber]);
+
+  const fmtWhen = (iso?: string) => {
+    if (!iso) return "—";
+    const norm = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso) ? iso : `${iso}Z`;
+    const d = Math.max(0, (Date.now() - new Date(norm).getTime()) / 1000);
+    if (d < 60) return "just now";
+    if (d < 3600) return `${Math.floor(d / 60)}m ago`;
+    if (d < 86400) return `${Math.floor(d / 3600)}h ago`;
+    return `${Math.floor(d / 86400)}d ago`;
+  };
+
+  return (
+    <div className="bg-white rounded-2xl border border-[var(--color-border)] p-6 space-y-4">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <History className="w-4 h-4 text-indigo-600" />
+          <h3 className="text-[15px] font-bold text-[var(--color-text)]">Version History & Revisions</h3>
+        </div>
+        <span className="text-[12px] text-[var(--color-text-tertiary)]">
+          {versions.length} {versions.length === 1 ? "version" : "versions"}
+        </span>
+      </div>
+      {loadingVersions ? (
+        <p className="text-[13px] text-[var(--color-text-secondary)]">Loading versions…</p>
+      ) : err ? (
+        <p className="text-[13px] text-red-600">{err}</p>
+      ) : versions.length === 0 ? (
+        <p className="text-[13px] text-[var(--color-text-secondary)]">No saved versions found yet.</p>
+      ) : (
+        <div className="space-y-3">
+          {versions.map((v) => {
+            const vNum = v.version_number ?? v.version ?? versionNumber;
+            const isCurrent = v.id === activeVersionId || vNum === versionNumber;
+            return (
+              <div key={v.id || vNum} className="flex items-center justify-between p-3.5 rounded-xl border border-gray-100 hover:bg-gray-50/50 transition-colors">
+                <div className="flex items-center gap-3">
+                  <span className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold text-[12px]">
+                    v{vNum}
+                  </span>
+                  <div>
+                    <p className="text-[13px] font-semibold text-[var(--color-text)]">
+                      Version {vNum}.0 {isCurrent ? "(Active)" : ""}
+                    </p>
+                    <p className="text-[11px] text-[var(--color-text-tertiary)]" suppressHydrationWarning>
+                      Updated {fmtWhen(v.updated_at || v.created_at)}
+                    </p>
+                  </div>
+                </div>
+                <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border capitalize ${v.status === "published" ? "text-emerald-700 bg-emerald-50 border-emerald-200" : "text-gray-700 bg-gray-100 border-gray-200"}`}>
+                  {v.status || "draft"}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TemplateLivePreviewSection({
+  templateId,
+  templateName,
+}: {
+  templateId: string;
+  templateName: string;
+}) {
+  const [imgUrl, setImgUrl] = useState<string | null>(null);
+  const [loadingPreview, setLoadingPreview] = useState(true);
+  const [previewErr, setPreviewErr] = useState<string | null>(null);
+
+  const loadPreview = () => {
+    if (tokenStorage.isDemoMode()) {
+      setLoadingPreview(false);
+      return;
+    }
+    setLoadingPreview(true);
+    setPreviewErr(null);
+    api.templates
+      .preview(templateId, {
+        recipient_name: "Atul Kumar",
+        program_name: templateName,
+        issue_date: new Date().toLocaleDateString("en-US", {
+          month: "long",
+          day: "numeric",
+          year: "numeric",
+        }),
+      })
+      .then((res) => {
+        setImgUrl(res?.preview_url || null);
+      })
+      .catch((e) => {
+        setPreviewErr(e instanceof Error ? e.message : "Unable to render server preview.");
+      })
+      .finally(() => setLoadingPreview(false));
+  };
+
+  useEffect(() => {
+    loadPreview();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [templateId, templateName]);
+
+  return (
+    <div className="bg-white rounded-2xl border border-[var(--color-border)] p-6 space-y-4">
+      <div className="flex items-center justify-between">
+        <div>
+          <h3 className="text-[15px] font-bold text-[var(--color-text)]">Rendered Sample Preview</h3>
+          <p className="text-[12px] text-[var(--color-text-secondary)]">
+            Live output generated from the active template version
+          </p>
+        </div>
+        <Button size="sm" variant="outline" onClick={loadPreview} disabled={loadingPreview}>
+          Refresh Preview
+        </Button>
+      </div>
+
+      {loadingPreview ? (
+        <div className="h-72 rounded-xl bg-gray-50 border border-gray-100 flex items-center justify-center text-[13px] text-[var(--color-text-secondary)]">
+          Rendering template preview…
+        </div>
+      ) : previewErr ? (
+        <div className="p-6 rounded-xl bg-red-50 border border-red-200 text-[13px] text-red-700 text-center">
+          {previewErr}
+        </div>
+      ) : imgUrl ? (
+        <div className="max-w-3xl mx-auto rounded-xl overflow-hidden border border-[var(--color-border)] shadow-sm bg-gray-50">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={imgUrl} alt={`${templateName} live preview`} className="w-full h-auto block" />
+        </div>
+      ) : (
+        <div className="max-w-xl mx-auto p-8 rounded-xl border-4 border-amber-600/30 bg-amber-50/10 shadow-lg space-y-4 text-center">
+          <h2 className="text-[20px] font-serif font-bold text-gray-900">Certificate of Completion</h2>
+          <p className="text-[12px] text-gray-500 font-serif">THIS IS TO CERTIFY THAT</p>
+          <p className="text-[24px] font-serif font-bold text-indigo-900 border-b border-gray-300 pb-2">
+            Atul Kumar
+          </p>
+          <p className="text-[13px] text-gray-600 max-w-md mx-auto">
+            Has demonstrated excellence in {templateName}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function TemplateDetailPage({
   params,
@@ -146,12 +337,12 @@ export default function TemplateDetailPage({
             </Button>
           )}
 
-          <Link href={`/app/templates/${template.id}/editor`}>
-            <Button className="gap-1.5">
+          <Button className="gap-1.5" asChild>
+            <Link href={`/app/templates/${template.id}/editor`}>
               <Edit3 className="w-4 h-4" />
               Open Visual Designer
-            </Button>
-          </Link>
+            </Link>
+          </Button>
         </div>
       </div>
 
@@ -213,7 +404,7 @@ export default function TemplateDetailPage({
                 href={`/app/issuance?create=1&template=${template.id}`}
                 className="px-4 py-2 rounded-xl bg-[#635BFF] text-white text-[13px] font-semibold hover:bg-indigo-600 transition-colors shrink-0 text-center shadow-xs"
               >
-                Launch Batch Issuance →
+                Launch Batch Issuance
               </Link>
             </div>
           </div>
@@ -261,51 +452,18 @@ export default function TemplateDetailPage({
       )}
 
       {activeTab === "versions" && (
-        <div className="bg-white rounded-2xl border border-[var(--color-border)] p-6 space-y-4">
-          <div className="flex items-center gap-2">
-            <History className="w-4 h-4 text-indigo-600" />
-            <h3 className="text-[15px] font-bold text-[var(--color-text)]">Version History & Revisions</h3>
-          </div>
-          <div className="space-y-3">
-            {[3, 2, 1].map((v) => (
-              <div key={v} className="flex items-center justify-between p-3.5 rounded-xl border border-gray-100 hover:bg-gray-50/50 transition-colors">
-                <div className="flex items-center gap-3">
-                  <span className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold text-[12px]">
-                    v{v}
-                  </span>
-                  <div>
-                    <p className="text-[13px] font-semibold text-[var(--color-text)]">
-                      Release version {v}.0 {v === template.version_number && "(Active)"}
-                    </p>
-                    <p className="text-[11px] text-[var(--color-text-tertiary)]">
-                      Saved {v === 3 ? "2 days ago" : `${v * 10} days ago`} by Admin
-                    </p>
-                  </div>
-                </div>
-                {v === template.version_number && (
-                  <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                    Live
-                  </span>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
+        <TemplateVersionsSection
+          templateId={template.id}
+          activeVersionId={template.current_version_id}
+          versionNumber={template.version_number}
+        />
       )}
 
       {activeTab === "preview" && (
-        <div className="bg-white rounded-2xl border border-[var(--color-border)] p-8 text-center space-y-4">
-          <div className="max-w-xl mx-auto p-8 rounded-xl border-4 border-amber-600/30 bg-amber-50/10 shadow-lg space-y-4">
-            <h2 className="text-[20px] font-serif font-bold text-gray-900">Certificate of Completion</h2>
-            <p className="text-[12px] text-gray-500 font-serif">THIS IS TO CERTIFY THAT</p>
-            <p className="text-[24px] font-serif font-bold text-indigo-900 border-b border-gray-300 pb-2">
-              Jane Doe
-            </p>
-            <p className="text-[13px] text-gray-600 max-w-md mx-auto">
-              Has demonstrated excellence in {template.name}
-            </p>
-          </div>
-        </div>
+        <TemplateLivePreviewSection
+          templateId={template.id}
+          templateName={template.name}
+        />
       )}
     </div>
   );

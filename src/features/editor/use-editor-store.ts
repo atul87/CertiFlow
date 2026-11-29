@@ -1,9 +1,34 @@
 import { create } from "zustand";
 import { Layer, RecipientRecord } from "./types";
 import { DEFAULT_ACADEMIC_LAYERS, SAMPLE_RECIPIENTS, TEMPLATE_PRESETS } from "./sample-data";
+import { layersToBackendElements } from "./element-adapter";
+import { api } from "@/lib/api";
+import { tokenStorage } from "@/lib/api-client";
+
+interface HydratePayload {
+  templateId: string;
+  versionId?: string | null;
+  versionStatus?: string | null;
+  templateName?: string;
+  orientation?: "landscape" | "portrait";
+  canvasWidth?: number;
+  canvasHeight?: number;
+  layers?: Layer[];
+  recipients?: RecipientRecord[];
+}
 
 interface EditorStore {
-  // State
+  // Backend Template Context
+  templateId: string | null;
+  versionId: string | null;
+  versionStatus: string | null;
+  templateName: string;
+  orientation: "landscape" | "portrait";
+  canvasWidth: number;
+  canvasHeight: number;
+  saveError: string | null;
+
+  // Canvas State
   layers: Layer[];
   selectedLayerId: string | null;
   recipients: RecipientRecord[];
@@ -19,6 +44,7 @@ interface EditorStore {
   historyIndex: number;
 
   // Actions
+  hydrateFromBackend: (payload: HydratePayload) => void;
   selectLayer: (id: string | null) => void;
   updateLayer: (id: string, updates: Partial<Layer>) => void;
   addLayer: (layer: Partial<Layer>) => void;
@@ -35,10 +61,19 @@ interface EditorStore {
   redo: () => void;
   loadPreset: (presetId: string) => void;
   resetToDefault: () => void;
-  saveCanvas: () => void;
+  saveCanvas: () => Promise<boolean>;
 }
 
 export const useEditorStore = create<EditorStore>((set, get) => ({
+  templateId: null,
+  versionId: null,
+  versionStatus: null,
+  templateName: "Certificate Template",
+  orientation: "landscape",
+  canvasWidth: 3508,
+  canvasHeight: 2480,
+  saveError: null,
+
   layers: DEFAULT_ACADEMIC_LAYERS,
   selectedLayerId: "layer-name",
   recipients: SAMPLE_RECIPIENTS,
@@ -47,10 +82,40 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   showGrid: false,
   showSafeMargin: true,
   isSaving: false,
-  lastSavedAt: "Just now",
+  lastSavedAt: "Saved",
 
   history: [DEFAULT_ACADEMIC_LAYERS],
   historyIndex: 0,
+
+  hydrateFromBackend: ({
+    templateId,
+    versionId = null,
+    versionStatus = null,
+    templateName = "Certificate Template",
+    orientation = "landscape",
+    canvasWidth = 3508,
+    canvasHeight = 2480,
+    layers = DEFAULT_ACADEMIC_LAYERS,
+    recipients = SAMPLE_RECIPIENTS,
+  }) => {
+    set({
+      templateId,
+      versionId,
+      versionStatus,
+      templateName,
+      orientation,
+      canvasWidth,
+      canvasHeight,
+      saveError: null,
+      layers,
+      selectedLayerId: layers[0]?.id || null,
+      recipients: recipients.length > 0 ? recipients : SAMPLE_RECIPIENTS,
+      activeRecipientIndex: 0,
+      history: [layers],
+      historyIndex: 0,
+      lastSavedAt: "Synced",
+    });
+  },
 
   selectLayer: (id) => set({ selectedLayerId: id }),
 
@@ -59,17 +124,16 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     const newLayers = layers.map((layer) =>
       layer.id === id ? { ...layer, ...updates } : layer
     );
-
-    // Save to history (truncate any redo future)
     const newHistory = [...history.slice(0, historyIndex + 1), newLayers];
-    // Keep max 20 history states
-    const trimmedHistory = newHistory.length > 20 ? newHistory.slice(newHistory.length - 20) : newHistory;
+    const trimmedHistory =
+      newHistory.length > 20 ? newHistory.slice(newHistory.length - 20) : newHistory;
 
     set({
       layers: newLayers,
       history: trimmedHistory,
       historyIndex: trimmedHistory.length - 1,
       lastSavedAt: "Unsaved changes",
+      saveError: null,
     });
   },
 
@@ -107,6 +171,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       history: newHistory,
       historyIndex: newHistory.length - 1,
       lastSavedAt: "Unsaved changes",
+      saveError: null,
     });
   },
 
@@ -121,6 +186,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       history: newHistory,
       historyIndex: newHistory.length - 1,
       lastSavedAt: "Unsaved changes",
+      saveError: null,
     });
   },
 
@@ -147,6 +213,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       history: newHistory,
       historyIndex: newHistory.length - 1,
       lastSavedAt: "Unsaved changes",
+      saveError: null,
     });
   },
 
@@ -170,13 +237,14 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       return;
     }
 
-    set({ layers: newLayers, lastSavedAt: "Unsaved changes" });
+    set({ layers: newLayers, lastSavedAt: "Unsaved changes", saveError: null });
   },
 
   toggleLayerVisibility: (id) => {
     const { layers } = get();
     set({
       layers: layers.map((l) => (l.id === id ? { ...l, visible: !l.visible } : l)),
+      lastSavedAt: "Unsaved changes",
     });
   },
 
@@ -184,6 +252,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     const { layers } = get();
     set({
       layers: layers.map((l) => (l.id === id ? { ...l, locked: !l.locked } : l)),
+      lastSavedAt: "Unsaved changes",
     });
   },
 
@@ -200,6 +269,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       set({
         layers: history[nextIndex],
         historyIndex: nextIndex,
+        lastSavedAt: "Unsaved changes",
       });
     }
   },
@@ -211,6 +281,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       set({
         layers: history[nextIndex],
         historyIndex: nextIndex,
+        lastSavedAt: "Unsaved changes",
       });
     }
   },
@@ -227,6 +298,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       history: newHistory,
       historyIndex: newHistory.length - 1,
       lastSavedAt: "Loaded " + preset.name,
+      saveError: null,
     });
   },
 
@@ -236,14 +308,63 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       selectedLayerId: "layer-name",
       history: [DEFAULT_ACADEMIC_LAYERS],
       historyIndex: 0,
-      lastSavedAt: "Reset to default",
+      lastSavedAt: "Unsaved changes",
+      saveError: null,
     });
   },
 
-  saveCanvas: () => {
-    set({ isSaving: true });
-    setTimeout(() => {
-      set({ isSaving: false, lastSavedAt: "Saved just now" });
-    }, 600);
+  saveCanvas: async () => {
+    const {
+      templateId,
+      versionId,
+      versionStatus,
+      orientation,
+      canvasWidth,
+      canvasHeight,
+      layers,
+    } = get();
+
+    set({ isSaving: true, saveError: null });
+
+    if (tokenStorage.isDemoMode() || !templateId) {
+      set({ isSaving: false, lastSavedAt: "Saved locally" });
+      return true;
+    }
+
+    try {
+      const elements = layersToBackendElements(layers, canvasWidth, canvasHeight);
+      const payload = {
+        width: canvasWidth,
+        height: canvasHeight,
+        orientation,
+        elements,
+      };
+
+      let savedVersion: any;
+      if (versionId && versionStatus !== "published") {
+        savedVersion = await api.templates.updateVersion(templateId, versionId, payload);
+      } else {
+        savedVersion = await api.templates.createVersion(templateId, payload);
+      }
+
+      const nextVersionId = savedVersion?.id || versionId;
+      const nextStatus = savedVersion?.status || "draft";
+      const timeLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+      set({
+        isSaving: false,
+        versionId: nextVersionId,
+        versionStatus: nextStatus,
+        lastSavedAt: `Saved ${timeLabel}`,
+        saveError: null,
+      });
+      return true;
+    } catch (err) {
+      set({
+        isSaving: false,
+        saveError: err instanceof Error ? err.message : "Failed to save template changes.",
+      });
+      return false;
+    }
   },
 }));

@@ -126,7 +126,7 @@ export function AppSidebar({ onClose }: AppSidebarProps) {
         >
           <Activity className="w-3.5 h-3.5" />
           <span>
-            {backendOnline ? "FastAPI: Connected" : "Local / Demo Mode"}
+            {backendOnline ? "System Online" : "Offline"}
           </span>
           <span
             className={`w-1.5 h-1.5 rounded-full ml-auto ${

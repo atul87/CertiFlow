@@ -11,6 +11,11 @@ class OrganizationResponse(BaseModel):
     owner_id: str
     plan: str = "free"
     status: str = "active"
+    website: Optional[str] = None
+    description: Optional[str] = None
+    contact_email: Optional[str] = None
+    domain: Optional[str] = None
+    logo_url: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 
@@ -20,6 +25,11 @@ class OrganizationResponse(BaseModel):
 
 class OrganizationUpdateRequest(BaseModel):
     name: Optional[str] = Field(None, min_length=2, max_length=100)
+    website: Optional[str] = Field(None, max_length=255)
+    description: Optional[str] = Field(None, max_length=500)
+    contact_email: Optional[str] = Field(None, max_length=255)
+    domain: Optional[str] = Field(None, max_length=255)
+    logo_url: Optional[str] = Field(None, max_length=500000)
 
     @field_validator("name")
     @classmethod

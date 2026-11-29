@@ -20,13 +20,20 @@ class IssuanceJobRepository:
         import_id: str,
         total: int,
         created_by: str,
+        name: Optional[str] = None,
+        send_email: bool = False,
+        priority: str = "normal",
     ) -> Dict[str, Any]:
         now = datetime.now(timezone.utc)
+        clean_name = name.strip() if isinstance(name, str) and name.strip() else None
         doc = {
             "organization_id": ObjectId(organization_id),
             "template_id": ObjectId(template_id),
             "template_version_id": ObjectId(template_version_id),
             "import_id": ObjectId(import_id),
+            "name": clean_name,
+            "send_email": bool(send_email),
+            "priority": priority or "normal",
             "status": "queued",
             "total": total,
             "pending": total,

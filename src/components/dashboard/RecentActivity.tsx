@@ -2,6 +2,7 @@
 
 import { Award, Zap, Mail, ShieldCheck, Key, Clock } from "lucide-react";
 import { tokenStorage } from "@/lib/api-client";
+import { formatRelativeTime } from "@/lib/date";
 
 export interface ActivityEvent {
   type: string;
@@ -40,11 +41,7 @@ export function RecentActivity({ activity, isLoading }: RecentActivityProps) {
   }
 
   function relTime(iso: string) {
-    const d = (Date.now() - new Date(iso).getTime()) / 1000;
-    if (d < 60) return "just now";
-    if (d < 3600) return `${Math.round(d / 60)}m ago`;
-    if (d < 86400) return `${Math.round(d / 3600)}h ago`;
-    return `${Math.round(d / 86400)}d ago`;
+    return formatRelativeTime(iso);
   }
 
   return (

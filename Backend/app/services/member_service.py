@@ -69,7 +69,7 @@ class MemberService:
             metadata={"email": clean_email, "role": role},
         )
 
-        inv_url = f"{settings.BASE_URL}/invitations/accept?token={raw_token}"
+        inv_url = f"{settings.APP_BASE_URL.rstrip('/')}/invitations/accept?token={raw_token}"
         inv["invitation_token"] = raw_token
         inv["invitation_url"] = inv_url
         return inv
@@ -98,7 +98,7 @@ class MemberService:
         )
 
         inv["invitation_token"] = raw_token
-        inv["invitation_url"] = f"{settings.BASE_URL}/invitations/accept?token={raw_token}"
+        inv["invitation_url"] = f"{settings.APP_BASE_URL.rstrip('/')}/invitations/accept?token={raw_token}"
         inv["expires_at"] = expires_at
         inv["status"] = "pending"
         return inv

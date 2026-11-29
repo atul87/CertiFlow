@@ -141,7 +141,7 @@ export default function LoginPage() {
             </div>
 
             <Button type="submit" loading={loading} size="lg" className="w-full justify-center mt-2">
-              Sign In with Backend
+              Sign In
               <ArrowRight className="w-4 h-4 ml-1.5" />
             </Button>
 

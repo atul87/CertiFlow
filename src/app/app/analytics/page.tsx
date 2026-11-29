@@ -342,7 +342,8 @@ export default function AnalyticsPage() {
 
       if (verifRes.status === "fulfilled") {
         setVerifStats(verifRes.value);
-        setVerifSeries(extractSeries(verifRes.value?.trend || verifRes.value?.series, "Day"));
+        const vTrend = verifRes.value?.daily_trend || verifRes.value?.trend || verifRes.value?.series;
+        setVerifSeries(extractSeries(vTrend, "Day"));
       } else {
         setVerifStats(null);
         setVerifSeries([]);
@@ -374,12 +375,14 @@ export default function AnalyticsPage() {
 
   const certTotal = certSeries.reduce((s, d) => s + d.value, 0) || (stats.total_certificates ?? 0);
   const emailTotal = emailSeries.reduce((s, d) => s + d.value, 0) || (stats.emails_sent ?? 0);
-  const verifTotal = verifSeries.reduce((s, d) => s + d.value, 0) || (stats.verification_scans ?? 0);
+  const verifTotal =
+    verifStats?.total_attempts ??
+    (verifSeries.reduce((s, d) => s + d.value, 0) || (stats.verification_scans ?? 0));
 
-  const validVerifs = verifStats?.valid ?? verifStats?.successful ?? stats.verification_scans ?? 0;
+  const validVerifs = verifStats?.successful_valid ?? verifStats?.valid ?? verifStats?.successful ?? stats.verification_scans ?? 0;
   const revokedVerifs = verifStats?.revoked ?? 0;
-  const notFoundVerifs = verifStats?.not_found ?? verifStats?.invalid ?? 0;
-  const verifRatePct = verifStats?.valid_rate ?? stats.verification_rate ?? 0;
+  const notFoundVerifs = verifStats?.not_found_or_invalid ?? verifStats?.not_found ?? verifStats?.invalid ?? 0;
+  const verifRatePct = verifStats?.verification_rate ?? verifStats?.valid_rate ?? stats.verification_rate ?? 0;
 
   const deliveredEmails = emailStats?.delivered ?? emailStats?.sent ?? stats.emails_sent ?? 0;
   const openedEmails = emailStats?.opened ?? 0;
@@ -387,10 +390,22 @@ export default function AnalyticsPage() {
   const failedEmails = emailStats?.failed ?? 0;
   const deliveryRatePct = emailStats?.delivery_rate ?? stats.email_delivery_rate ?? 0;
 
-  const usedMb = storageStats?.used_mb ?? Math.round(((storageStats?.used_bytes ?? 0) / (1024 * 1024)) * 10) / 10;
+  const rawBytes = storageStats?.total_bytes ?? storageStats?.used_bytes ?? 0;
+  const usedMb =
+    storageStats?.total_mb ??
+    storageStats?.used_mb ??
+    Math.round((rawBytes / (1024 * 1024)) * 100) / 100;
   const storagePct = storageStats?.usage_percentage ?? 0;
   const changeVal = Number(stats.certificates_change_pct ?? 0);
   const changeLabel = `${changeVal >= 0 ? "+" : ""}${changeVal}%`;
+  const initialLoading =
+    loading &&
+    !stats.total_certificates &&
+    certSeries.length === 0 &&
+    emailSeries.length === 0 &&
+    verifSeries.length === 0 &&
+    !verifStats &&
+    !storageStats;
 
   return (
     <div className="p-6 lg:p-8 space-y-8 max-w-screen-2xl mx-auto">
@@ -425,10 +440,10 @@ export default function AnalyticsPage() {
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <KpiCard label="Certificates" value={stats.total_certificates ?? 0} change={changeLabel} changeUp={changeVal >= 0} sub="Total generated" icon={Award} iconColor="bg-indigo-50 text-indigo-600" sparklineValues={sparkCerts.length >= 2 ? sparkCerts : undefined} sparklineColor="#635BFF" loading={loading} />
-        <KpiCard label="Verifications" value={stats.verification_scans ?? 0} change={`${verifRatePct}% valid`} changeUp sub="QR + SHA-256 scans" icon={CheckCircle2} iconColor="bg-emerald-50 text-emerald-600" sparklineValues={sparkVerif.length >= 2 ? sparkVerif : undefined} sparklineColor="#10B981" loading={loading} />
-        <KpiCard label="Emails Delivered" value={stats.emails_sent ?? 0} change={`${deliveryRatePct}% rate`} changeUp sub="Transactional delivery" icon={Mail} iconColor="bg-blue-50 text-blue-600" sparklineValues={sparkEmail.length >= 2 ? sparkEmail : undefined} sparklineColor="#3B82F6" loading={loading} />
-        <KpiCard label="Active Credentials" value={stats.total_credentials ?? 0} change={certStats?.active !== undefined ? `${certStats.active} active` : "Verified"} changeUp sub="Certificates & credentials" icon={ShieldCheck} iconColor="bg-purple-50 text-purple-600" sparklineValues={sparkCreds.length >= 2 ? sparkCreds : undefined} sparklineColor="#8B5CF6" loading={loading} />
+        <KpiCard label="Certificates" value={stats.total_certificates ?? 0} change={changeLabel} changeUp={changeVal >= 0} sub="Total generated" icon={Award} iconColor="bg-indigo-50 text-indigo-600" sparklineValues={sparkCerts.length >= 2 ? sparkCerts : undefined} sparklineColor="#635BFF" loading={initialLoading} />
+        <KpiCard label="Verifications" value={stats.verification_scans ?? 0} change={`${verifRatePct}% valid`} changeUp sub="QR + SHA-256 scans" icon={CheckCircle2} iconColor="bg-emerald-50 text-emerald-600" sparklineValues={sparkVerif.length >= 2 ? sparkVerif : undefined} sparklineColor="#10B981" loading={initialLoading} />
+        <KpiCard label="Emails Delivered" value={stats.emails_sent ?? 0} change={`${deliveryRatePct}% rate`} changeUp sub="Transactional delivery" icon={Mail} iconColor="bg-blue-50 text-blue-600" sparklineValues={sparkEmail.length >= 2 ? sparkEmail : undefined} sparklineColor="#3B82F6" loading={initialLoading} />
+        <KpiCard label="Active Credentials" value={stats.total_credentials ?? 0} change={certStats?.active !== undefined ? `${certStats.active} active` : "Verified"} changeUp sub="Certificates & credentials" icon={ShieldCheck} iconColor="bg-purple-50 text-purple-600" sparklineValues={sparkCreds.length >= 2 ? sparkCreds : undefined} sparklineColor="#8B5CF6" loading={initialLoading} />
       </div>
 
       {/* Main charts grid */}
@@ -444,7 +459,7 @@ export default function AnalyticsPage() {
               <TrendingUp className="w-3.5 h-3.5" />{changeLabel}
             </span>
           </div>
-          {loading ? <Skeleton className="h-32 w-full" /> : certSeries.length > 0 ? (
+          {initialLoading ? <Skeleton className="h-32 w-full" /> : certSeries.length > 0 ? (
             <BarChartInline data={certSeries} color="#635BFF" height={140} showValues />
           ) : (
             <div className="h-32 flex items-center justify-center text-[13px] text-[var(--color-text-tertiary)]">
@@ -464,7 +479,7 @@ export default function AnalyticsPage() {
               <TrendingUp className="w-3.5 h-3.5" />{deliveryRatePct}% delivered
             </span>
           </div>
-          {loading ? <Skeleton className="h-32 w-full" /> : emailSeries.length > 0 ? (
+          {initialLoading ? <Skeleton className="h-32 w-full" /> : emailSeries.length > 0 ? (
             <BarChartInline data={emailSeries} color="#3B82F6" height={140} showValues />
           ) : (
             <div className="h-32 flex items-center justify-center text-[13px] text-[var(--color-text-tertiary)]">
@@ -478,11 +493,11 @@ export default function AnalyticsPage() {
           <div className="flex items-center justify-between mb-5">
             <div>
               <h3 className="text-[15px] font-bold text-[var(--color-text)]">Public Verifications</h3>
-              <p className="text-[12px] text-[var(--color-text-secondary)] mt-0.5">{verifTotal.toLocaleString()} verifications in period</p>
+              <p className="text-[12px] text-[var(--color-text-secondary)] mt-0.5">{verifTotal.toLocaleString()} {verifTotal === 1 ? "verification" : "verifications"} in period</p>
             </div>
             <span className="text-[12px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">{verifRatePct}% valid</span>
           </div>
-          {loading ? <Skeleton className="h-32 w-full" /> : verifSeries.length > 0 ? (
+          {initialLoading ? <Skeleton className="h-32 w-full" /> : verifSeries.length > 0 ? (
             <BarChartInline data={verifSeries} color="#10B981" height={140} showValues />
           ) : (
             <div className="h-32 flex items-center justify-center text-[13px] text-[var(--color-text-tertiary)]">
@@ -524,7 +539,7 @@ export default function AnalyticsPage() {
           { label: "Total Storage Used", value: `${usedMb} MB`, sub: `${storagePct}% of plan storage quota` },
         ].map(({ label, value, sub }) => (
           <div key={label} className="bg-white rounded-2xl border border-[var(--color-border)] shadow-xs p-5">
-            {loading ? (
+            {initialLoading ? (
               <div className="space-y-2"><Skeleton className="h-3 w-24" /><Skeleton className="h-7 w-16" /><Skeleton className="h-2.5 w-32" /></div>
             ) : (
               <>

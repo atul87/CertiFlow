@@ -35,8 +35,8 @@ export function OrganizationSwitcher() {
           <p className="text-[12px] font-semibold text-white truncate">
             {currentOrganization?.name || "CertiFlow Org"}
           </p>
-          <p className="text-[10px] text-[#6B6B80] truncate">
-            {currentOrganization?.plan || "Professional"} Plan
+          <p className="text-[10px] text-[#6B6B80] truncate capitalize">
+            {currentOrganization?.plan || "Free"} Plan
           </p>
         </div>
         <ChevronDown className="w-3.5 h-3.5 text-[#6B6B80] group-hover:text-[#A0A0B0] shrink-0" />

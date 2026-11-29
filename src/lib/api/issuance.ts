@@ -54,6 +54,9 @@ export const issuanceApi = {
       body: JSON.stringify({
         import_id: payload.import_id,
         template_version_id: versionId,
+        name: payload.name?.trim() || undefined,
+        send_email: Boolean(payload.send_email),
+        priority: payload.priority || "normal",
       }),
     });
     return normalizeJob(raw);

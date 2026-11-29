@@ -4,6 +4,7 @@ import Link from "next/link";
 import { X, Award, ExternalLink, Download, Mail, ShieldCheck, Hash, Calendar, Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CertificateStatusBadge } from "./CertificateStatusBadge";
+import { formatShortDate } from "@/lib/date";
 import type { Certificate } from "@/types";
 
 interface CertificateDetailDrawerProps {
@@ -96,7 +97,7 @@ export function CertificateDetailDrawer({
               </div>
               <div className="flex justify-between">
                 <span className="text-[var(--color-text-secondary)]">Issue Date:</span>
-                <span className="text-gray-700">{certificate.issue_date || new Date(certificate.created_at).toLocaleDateString()}</span>
+                <span className="text-gray-700">{formatShortDate(certificate.issue_date || certificate.created_at)}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-[var(--color-text-secondary)]">Template:</span>
@@ -129,15 +130,16 @@ export function CertificateDetailDrawer({
 
         {/* Footer actions */}
         <div className="p-4 border-t border-[var(--color-border)] bg-gray-50/50 flex items-center justify-between gap-2">
-          <Link href={`/app/certificates/${certificate.id}`} className="flex-1">
-            <Button variant="outline" className="w-full justify-center text-[12px]">
+          <Button variant="outline" className="flex-1 justify-center text-[12px]" asChild>
+            <Link href={`/app/certificates/${certificate.id}`}>
               Full Page Detail
-            </Button>
-          </Link>
+            </Link>
+          </Button>
           {certificate.status === "active" ? (
             <Button
+              variant="outline"
               onClick={() => onRevoke(certificate)}
-              className="bg-red-50 text-red-700 hover:bg-red-100 border border-red-200 text-[12px]"
+              className="bg-red-50 text-red-700 hover:bg-red-100 border-red-200 text-[12px]"
             >
               Revoke
             </Button>

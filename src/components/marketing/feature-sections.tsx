@@ -527,6 +527,12 @@ export function FeatureDelivery() {
    Layout: Text Left / Visual Right
    ───────────────────────────────────────────── */
 export function FeatureBatchDashboard() {
+  const [retried, setRetried] = useState(false);
+  const [downloadNote, setDownloadNote] = useState(false);
+  const successCount = retried ? 842 : 839;
+  const failedCount = retried ? 0 : 3;
+  const progressPct = retried ? "84.5%" : "84.2%";
+
   return (
     <section className="section-padding border-t border-[var(--color-border)] bg-[#FAFAF8]">
       <div className="container-marketing">
@@ -542,14 +548,22 @@ export function FeatureBatchDashboard() {
             <p className="text-body-lg text-[var(--color-text-secondary)] mb-6 leading-relaxed">
               Operational visibility across every certificate. Track rendering throughput in real-time, inspect any row validation warnings, and retry individual failures without restarting the batch.
             </p>
-            <div className="flex gap-3">
-              <Button size="sm" variant="secondary" className="gap-1.5">
+            <div className="flex flex-wrap gap-3">
+              <Button
+                size="sm"
+                variant="secondary"
+                className="gap-1.5"
+                onClick={() => setRetried(true)}
+                disabled={retried}
+              >
                 <RotateCcw className="w-3.5 h-3.5 text-amber-600" />
-                Retry Failed (3)
+                {retried ? "Retried (0 Failed)" : `Retry Failed (${failedCount})`}
               </Button>
-              <Button size="sm" className="gap-1.5">
-                <Download className="w-3.5 h-3.5" />
-                Download Batch
+              <Button size="sm" className="gap-1.5" asChild>
+                <Link href="/signup" onClick={() => setDownloadNote(true)}>
+                  <Download className="w-3.5 h-3.5" />
+                  {downloadNote ? "Opening Workspace…" : "Start Batch Issuance"}
+                </Link>
               </Button>
             </div>
           </div>
@@ -562,12 +576,12 @@ export function FeatureBatchDashboard() {
                   <span className="w-2.5 h-2.5 rounded-full bg-blue-600 animate-pulse" />
                   1,000 Total in Batch
                 </span>
-                <span className="font-mono text-[var(--color-primary)]">84.2%</span>
+                <span className="font-mono text-[var(--color-primary)]">{progressPct}</span>
               </div>
 
               {/* Progress bar */}
               <div className="h-3 w-full bg-gray-100 rounded-full overflow-hidden">
-                <div className="h-full bg-[var(--color-primary)] rounded-full w-[84.2%]" />
+                <div className="h-full bg-[var(--color-primary)] rounded-full transition-all duration-300" style={{ width: progressPct }} />
               </div>
 
               <div className="grid grid-cols-2 gap-4 text-[13px] pt-2">
@@ -575,13 +589,13 @@ export function FeatureBatchDashboard() {
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700 block">
                     Successful
                   </span>
-                  <span className="text-[22px] font-bold text-emerald-800 font-mono">839</span>
+                  <span className="text-[22px] font-bold text-emerald-800 font-mono">{successCount}</span>
                 </div>
                 <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-700 block">
                     Failed Validation
                   </span>
-                  <span className="text-[22px] font-bold text-amber-800 font-mono">3</span>
+                  <span className="text-[22px] font-bold text-amber-800 font-mono">{failedCount}</span>
                 </div>
               </div>
             </div>

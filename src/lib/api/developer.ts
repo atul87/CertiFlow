@@ -44,7 +44,7 @@ export const developerApi = {
       name: w.name || w.description || w.url,
       status: w.status === "disabled" ? "inactive" : w.status,
       secret_prefix: w.secret_prefix || "whsec_",
-      success_rate: w.success_rate ?? 100,
+      success_rate: typeof w.delivery_count === "number" ? (w.delivery_count > 0 ? w.success_rate : 0) : (w.success_rate ?? 0),
     }));
   },
 

@@ -97,6 +97,9 @@ export default function VerificationPage({
               status: res.status || "not_found",
               recipient: "Unknown / Unverified Recipient",
               event: res.message || "Credential Not Found on Platform",
+              issuer: "Unregistered Issuer",
+              issueDate: "Not Issued",
+              fingerprint: "No record found on cryptographic ledger",
             }));
           }
         }
@@ -111,6 +114,9 @@ export default function VerificationPage({
             status: "not_found",
             recipient: "Unknown / Unverified Recipient",
             event: "Credential Not Found or Registry Unavailable",
+            issuer: "Unregistered Issuer",
+            issueDate: "Not Issued",
+            fingerprint: "No record found on cryptographic ledger",
           }));
         }
       }
@@ -225,7 +231,7 @@ export default function VerificationPage({
       <main className="container-marketing py-10 max-w-3xl mx-auto flex-1 space-y-6">
         {/* Verification Mode Selector */}
         <div className="flex justify-center">
-          <div className="bg-white border border-[var(--color-border)] p-1 rounded-xl inline-flex text-[12px] font-semibold">
+          <div className="bg-white border border-[var(--color-border)] p-1 rounded-xl inline-flex flex-wrap justify-center gap-1 text-[12px] font-semibold max-w-full">
             <button
               onClick={() => setActiveMode("code")}
               className={`px-4 py-1.5 rounded-lg transition-colors ${

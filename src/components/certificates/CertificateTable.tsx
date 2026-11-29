@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Download, ExternalLink, RotateCcw, Award } from "lucide-react";
 import { api } from "@/lib/api";
+import { formatShortDate } from "@/lib/date";
 import { CertificateStatusBadge } from "./CertificateStatusBadge";
 import type { Certificate } from "@/types";
 
@@ -88,7 +89,7 @@ export function CertificateTable({
                   {cert.program_name || "—"}
                 </td>
                 <td className="py-3 px-4 text-[var(--color-text-tertiary)] whitespace-nowrap">
-                  {cert.issue_date || new Date(cert.created_at).toLocaleDateString()}
+                  {formatShortDate(cert.issue_date || cert.created_at)}
                 </td>
                 <td className="py-3 px-4">
                   <CertificateStatusBadge status={cert.status} />
@@ -98,6 +99,7 @@ export function CertificateTable({
                     <button
                       type="button"
                       onClick={() => api.certificates.downloadPdf(cert.id, `${cert.certificate_number || cert.id}.pdf`).catch(() => {})}
+                      aria-label={`Download ${cert.certificate_number || "certificate"} PDF`}
                       title="Download PDF"
                       className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
                     >
@@ -107,6 +109,7 @@ export function CertificateTable({
                       href={`/verify/${encodeURIComponent(cert.verification_code || cert.certificate_number || cert.id)}`}
                       target="_blank"
                       rel="noopener noreferrer"
+                      aria-label={`Verify ${cert.certificate_number || "certificate"} publicly`}
                       title="Verify publicly"
                       className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors"
                     >
@@ -116,6 +119,7 @@ export function CertificateTable({
                     {cert.status === "active" ? (
                       <button
                         onClick={() => onRevoke(cert)}
+                        aria-label={`Revoke ${cert.certificate_number || "certificate"}`}
                         title="Revoke Certificate"
                         className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 transition-colors"
                       >
@@ -124,6 +128,7 @@ export function CertificateTable({
                     ) : (
                       <button
                         onClick={() => onRestore(cert)}
+                        aria-label={`Restore ${cert.certificate_number || "certificate"}`}
                         title="Restore Certificate"
                         className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 transition-colors"
                       >

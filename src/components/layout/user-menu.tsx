@@ -30,8 +30,12 @@ export function UserMenu() {
         aria-expanded={open}
         aria-haspopup="true"
       >
-        <div className="w-7 h-7 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white text-[11px] font-bold shrink-0 shadow-sm">
-          {initials}
+        <div className="w-7 h-7 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white text-[11px] font-bold shrink-0 shadow-sm overflow-hidden">
+          {user?.avatar_url ? (
+            <img src={user.avatar_url} alt={user?.name || "User avatar"} className="w-full h-full object-cover" />
+          ) : (
+            initials
+          )}
         </div>
         <div className="flex-1 min-w-0">
           <p className="text-[12px] font-semibold text-[#C0C0D0] truncate">

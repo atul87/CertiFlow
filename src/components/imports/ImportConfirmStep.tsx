@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import { CheckCircle2, ArrowRight, RotateCcw, Zap, FileSpreadsheet } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,9 @@ export function ImportConfirmStep({
   filename,
   onReset,
 }: ImportConfirmStepProps) {
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("certiflow:imports-changed"));
+  }, []);
   return (
     <div className="max-w-md mx-auto text-center py-6 space-y-6">
       <div className="w-16 h-16 rounded-2xl bg-emerald-100 flex items-center justify-center mx-auto text-emerald-600 shadow-sm">
@@ -45,12 +49,12 @@ export function ImportConfirmStep({
           <RotateCcw className="w-4 h-4 mr-1.5" />
           Import Another File
         </Button>
-        <Link href="/app/issuance?create=1" className="flex-1">
-          <Button id="launch-issuance-btn" className="w-full justify-center">
+        <Button id="launch-issuance-btn" className="flex-1 justify-center" asChild>
+          <Link href="/app/issuance?create=1">
             <Zap className="w-4 h-4 mr-1.5" />
             Launch Batch Issuance
-          </Button>
-        </Link>
+          </Link>
+        </Button>
       </div>
     </div>
   );

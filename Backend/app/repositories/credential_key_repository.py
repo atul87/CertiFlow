@@ -3,6 +3,7 @@ import secrets
 from datetime import datetime, timezone
 from typing import Optional, Dict, Any, List
 from app.core.database import DatabaseManager
+from app.repositories.user_repository import serialize_doc
 
 
 class CredentialKeyRepository:
@@ -37,18 +38,13 @@ class CredentialKeyRepository:
             "retired_at": None
         }
         res = await cls._collection().insert_one(doc)
-        doc["id"] = str(res.inserted_id)
-        if "_id" in doc:
-            del doc["_id"]
-        return doc
+        doc["_id"] = res.inserted_id
+        return serialize_doc(doc)
 
     @classmethod
     async def get_active_key(cls, issuer_id: str) -> Optional[Dict[str, Any]]:
         doc = await cls._collection().find_one({"issuer_id": issuer_id, "status": "active"})
-        if not doc:
-            return None
-        doc["id"] = str(doc.pop("_id"))
-        return doc
+        return serialize_doc(doc) if doc else None
 
     @classmethod
     async def get_key_by_id(cls, issuer_id: str, key_id: str) -> Optional[Dict[str, Any]]:
@@ -56,10 +52,7 @@ class CredentialKeyRepository:
         if not doc:
             # Fallback search by key_id alone
             doc = await cls._collection().find_one({"key_id": key_id})
-        if not doc:
-            return None
-        doc["id"] = str(doc.pop("_id"))
-        return doc
+        return serialize_doc(doc) if doc else None
 
     @classmethod
     async def list_public_keys(cls, issuer_id: str) -> List[Dict[str, Any]]:
@@ -69,9 +62,7 @@ class CredentialKeyRepository:
             {"encrypted_private_key": 0}
         ).sort("created_at", -1)
         items = await cursor.to_list(length=50)
-        for it in items:
-            it["id"] = str(it.pop("_id"))
-        return items
+        return [serialize_doc(it) for it in items]
 
     @classmethod
     async def retire_active_keys(cls, issuer_id: str) -> None:

@@ -95,12 +95,12 @@ export function PricingSection() {
                 ₹0
                 <span className="text-[13px] text-gray-500 font-sans font-normal"> / forever</span>
               </div>
-              <p className="text-[12px] text-gray-500 mb-6">Includes 50 certificates / month with public QR verification</p>
+              <p className="text-[12px] text-gray-500 mb-6">Includes 100 certificates / month with public QR verification</p>
 
               <ul className="space-y-2.5 text-[13px] text-[var(--color-text-secondary)] mb-6 border-t border-[var(--color-border)] pt-5">
                 <li className="flex items-center gap-2">
                   <Check className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>50 certificates / month</span>
+                  <span>100 certificates / month</span>
                 </li>
                 <li className="flex items-center gap-2">
                   <Check className="w-4 h-4 text-emerald-600 shrink-0" />

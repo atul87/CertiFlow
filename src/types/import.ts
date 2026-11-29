@@ -4,6 +4,8 @@ export type ImportStatus =
   | "pending_mapping"
   | "mapping"
   | "validating"
+  | "validated"
+  | "ready"
   | "pending_confirmation"
   | "confirmed"
   | "failed";

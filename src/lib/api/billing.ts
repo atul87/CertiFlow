@@ -28,25 +28,27 @@ export const billingApi = {
     const certs = m.certificates_generated || { used: 0, limit: 100, usage_percentage: 0 };
     const emails = m.emails_sent || { used: 0, limit: 100, usage_percentage: 0 };
     const storageBytes = m.storage_bytes || { used: 0, limit: 1073741824, usage_percentage: 0 };
-    const apiReqs = m.api_requests || { used: 0, limit: 1000, usage_percentage: 0 };
+    const apiReqs = m.api_requests || { used: 0, limit: -1, usage_percentage: 0 };
 
-    const storageUsedMb = Math.round((storageBytes.used || 0) / (1024 * 1024));
+    const storageUsedMb = Math.round(((storageBytes.used || 0) / (1024 * 1024)) * 10) / 10;
     const storageLimitMb = storageBytes.limit > 0 ? Math.round(storageBytes.limit / (1024 * 1024)) : -1;
+    const safePct = (item: any) =>
+      item?.limit !== undefined && item.limit < 0 ? 0 : (item?.usage_percentage || 0);
 
     const meters: UsageMeter[] = [
       { id: "certificates", label: "Certificates Issued", used: certs.used || 0, limit: certs.limit ?? 100, unit: "certs" },
       { id: "emails", label: "Emails Dispatched", used: emails.used || 0, limit: emails.limit ?? 100, unit: "emails" },
       { id: "storage", label: "Cloud Storage", used: storageUsedMb, limit: storageLimitMb, unit: "MB" },
-      { id: "api", label: "API Requests", used: apiReqs.used || 0, limit: apiReqs.limit ?? 1000, unit: "calls" },
+      { id: "api", label: "API Requests", used: apiReqs.used || 0, limit: apiReqs.limit ?? -1, unit: "calls" },
     ];
 
     return {
       plan: raw?.plan_id || "free",
       period: raw?.period || "",
-      certificates: { used: certs.used || 0, limit: certs.limit ?? 100, percent: certs.usage_percentage || 0 },
-      emails: { used: emails.used || 0, limit: emails.limit ?? 100, percent: emails.usage_percentage || 0 },
-      storage_mb: { used: storageUsedMb, limit: storageLimitMb, percent: storageBytes.usage_percentage || 0 },
-      api_requests: { used: apiReqs.used || 0, limit: apiReqs.limit ?? 1000, percent: apiReqs.usage_percentage || 0 },
+      certificates: { used: certs.used || 0, limit: certs.limit ?? 100, percent: safePct(certs) },
+      emails: { used: emails.used || 0, limit: emails.limit ?? 100, percent: safePct(emails) },
+      storage_mb: { used: storageUsedMb, limit: storageLimitMb, percent: safePct(storageBytes) },
+      api_requests: { used: apiReqs.used || 0, limit: apiReqs.limit ?? -1, percent: safePct(apiReqs) },
       meters,
     };
   },

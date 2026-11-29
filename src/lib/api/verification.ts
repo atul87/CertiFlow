@@ -37,4 +37,7 @@ export const verificationApi = {
       method: "POST",
       body: JSON.stringify({ credential_payload: payload }),
     }),
+
+  getSampleCredential: () =>
+    apiRequest<Record<string, any>>("/api/v1/public/credentials/sample"),
 };

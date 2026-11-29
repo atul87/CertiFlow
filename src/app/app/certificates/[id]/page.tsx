@@ -29,6 +29,7 @@ import {
   useSendCertificateEmail,
 } from "@/lib/query";
 import { api, tokenStorage } from "@/lib/api-client";
+import { parseUtcDate } from "@/lib/date";
 import { useOrganization } from "@/features/organization/organization-context";
 import type { Certificate, CertificateTimelineEvent } from "@/types";
 
@@ -64,6 +65,7 @@ export default function CertificateDetailPage() {
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [timeline, setTimeline] = useState<CertificateTimelineEvent[]>([]);
+  const [w3cCredential, setW3cCredential] = useState<any>(null);
 
   const { data: certData, isLoading, isError, error } = useCertificate(certId);
   const revokeMutation = useRevokeCertificate();
@@ -223,12 +225,12 @@ export default function CertificateDetailPage() {
             Download PDF
           </Button>
 
-          <Link href={`/verify/${encodeURIComponent(verifyCode)}`} target="_blank" rel="noopener">
-            <Button variant="outline" className="flex items-center gap-1.5">
+          <Button variant="outline" className="flex items-center gap-1.5" asChild>
+            <Link href={`/verify/${encodeURIComponent(verifyCode)}`} target="_blank" rel="noopener">
               <ExternalLink className="w-3.5 h-3.5" />
               Public Verification
-            </Button>
-          </Link>
+            </Link>
+          </Button>
 
           <Button variant="outline" onClick={handleSendEmail} disabled={emailSent || emailMutation.isPending}>
             <Mail className="w-3.5 h-3.5 mr-1.5" />
@@ -237,8 +239,9 @@ export default function CertificateDetailPage() {
 
           {cert.status === "active" ? (
             <Button
+              variant="outline"
               onClick={() => setIsRevokeOpen(true)}
-              className="bg-red-50 text-red-700 hover:bg-red-100 border border-red-200"
+              className="bg-red-50 text-red-700 hover:bg-red-100 border-red-200"
             >
               <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
               Revoke
@@ -253,7 +256,7 @@ export default function CertificateDetailPage() {
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-1 overflow-x-auto border-b border-[var(--color-border)] pb-1">
+      <div className="flex items-center gap-1 flex-wrap border-b border-[var(--color-border)] pb-1">
         {TABS.map((t) => {
           const Icon = t.icon;
           const isActive = activeTab === t.id;
@@ -439,8 +442,8 @@ export default function CertificateDetailPage() {
                     <p className="font-semibold text-gray-900">{ev.event}</p>
                     {ev.description && <p className="text-[12px] text-[var(--color-text-secondary)]">{ev.description}</p>}
                     <p className="text-[11px] text-gray-500">
-                      {new Date(ev.timestamp).toLocaleString()}
-                      {ev.actor ? ` · ${ev.actor}` : ""}
+                      {(parseUtcDate(ev.timestamp) ?? new Date(ev.timestamp)).toLocaleString()}
+                      {ev.actor ? ` — ${ev.actor}` : ""}
                     </p>
                   </div>
                 ))}
@@ -449,7 +452,7 @@ export default function CertificateDetailPage() {
               <div className="space-y-3 border-l-2 border-indigo-200 pl-4 text-[13px]">
                 <div>
                   <p className="font-semibold text-gray-900">Certificate Generated</p>
-                  <p className="text-[11px] text-gray-500">{new Date(cert.created_at).toLocaleString()}</p>
+                  <p className="text-[11px] text-gray-500">{(parseUtcDate(cert.created_at) ?? new Date(cert.created_at)).toLocaleString()}</p>
                 </div>
               </div>
             )}
@@ -459,12 +462,32 @@ export default function CertificateDetailPage() {
         {/* 8. W3C Credential */}
         {activeTab === "credential" && (
           <div className="space-y-4">
-            <h3 className="text-[15px] font-bold text-[var(--color-text)]">
-              Certificate Integrity & Credential Metadata
-            </h3>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-[15px] font-bold text-[var(--color-text)]">
+                  W3C Verifiable Credential & Integrity Metadata
+                </h3>
+                <p className="text-[12px] text-[var(--color-text-secondary)]">
+                  Issue an Ed25519-signed Open Badges 3.0 / W3C VC v2.0 credential linked to this certificate.
+                </p>
+              </div>
+              <Button
+                size="sm"
+                onClick={async () => {
+                  try {
+                    const issued = await api.credentials.create({ certificate_id: cert.id });
+                    setW3cCredential(issued);
+                  } catch (err) {
+                    setActionError(err instanceof Error ? err.message : "Failed to issue W3C credential.");
+                  }
+                }}
+              >
+                {w3cCredential ? "Refresh W3C Credential" : "Issue W3C Credential"}
+              </Button>
+            </div>
             <pre className="p-4 bg-gray-900 text-gray-100 rounded-xl font-mono text-[11px] overflow-x-auto">
 {JSON.stringify(
-  {
+  w3cCredential || {
     id: cert.id,
     certificate_number: cert.certificate_number,
     verification_code: cert.verification_code,

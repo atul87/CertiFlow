@@ -65,7 +65,7 @@ test.describe("End-to-End Authentication System Verification", () => {
     await page.fill('#login-email', "nonexistent.user.2026@certiflow.io");
     await page.fill('#login-password', "WrongPassword123!");
 
-    await page.getByRole("button", { name: /Sign In with Backend/i }).click();
+    await page.getByRole("button", { name: /^Sign In$/i }).click();
     await expect(page.getByText(/Authentication failed/i)).toBeVisible({ timeout: 10000 });
   });
 
@@ -94,7 +94,7 @@ test.describe("End-to-End Authentication System Verification", () => {
     // 3. Log in with registered credentials
     await page.fill('#login-email', userEmail);
     await page.fill('#login-password', testPassword);
-    await page.getByRole("button", { name: /Sign In with Backend/i }).click();
+    await page.getByRole("button", { name: /^Sign In$/i }).click();
 
     // Expect successful redirect to /app
     await expect(page).toHaveURL(/\/app/, { timeout: 15000 });

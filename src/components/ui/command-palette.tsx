@@ -166,6 +166,17 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
 
   useEffect(() => { setActiveIdx(0); }, [query]);
 
+  useEffect(() => {
+    const onWindowKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onWindowKey);
+    return () => window.removeEventListener("keydown", onWindowKey);
+  }, [onClose]);
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
@@ -177,6 +188,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       e.preventDefault();
       if (allResults[activeIdx]) navigate(allResults[activeIdx]);
     } else if (e.key === "Escape") {
+      e.preventDefault();
       onClose();
     }
   };
@@ -190,6 +202,9 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       onClick={e => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Command Palette"
         className="bg-white rounded-2xl shadow-2xl w-full max-w-xl border border-[var(--color-border)] overflow-hidden"
         style={{ maxHeight: "calc(100vh - 24vh)" }}
       >

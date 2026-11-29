@@ -343,8 +343,24 @@ class CertificateService:
 
         if "EMAIL" in recipient_input and "recipient_email" not in recipient_input:
             recipient_input["recipient_email"] = recipient_input["EMAIL"]
+        elif "email" in recipient_input and "recipient_email" not in recipient_input:
+            recipient_input["recipient_email"] = recipient_input["email"]
+        elif "Email" in recipient_input and "recipient_email" not in recipient_input:
+            recipient_input["recipient_email"] = recipient_input["Email"]
         elif "recipient_email" in recipient_input and "EMAIL" not in recipient_input:
             recipient_input["EMAIL"] = recipient_input["recipient_email"]
+
+        if "name" in recipient_input and "recipient_name" not in recipient_input:
+            recipient_input["recipient_name"] = recipient_input["name"]
+        elif "Name" in recipient_input and "recipient_name" not in recipient_input:
+            recipient_input["recipient_name"] = recipient_input["Name"]
+
+        if "course" in recipient_input and "program_name" not in recipient_input:
+            recipient_input["program_name"] = recipient_input["course"]
+        elif "course_name" in recipient_input and "program_name" not in recipient_input:
+            recipient_input["program_name"] = recipient_input["course_name"]
+        elif "program" in recipient_input and "program_name" not in recipient_input:
+            recipient_input["program_name"] = recipient_input["program"]
 
         resolved_data: dict[str, Any] = {**recipient_input, **system_vars}
 
@@ -355,7 +371,7 @@ class CertificateService:
         # 5. Build recipient + data snapshots — P3.57–P3.59
         recipient_snapshot = {
             "name": resolved_data.get("recipient_name", ""),
-            "email": resolved_data.get("recipient_email", ""),
+            "email": resolved_data.get("recipient_email", "") or resolved_data.get("email", ""),
         }
         data_snapshot = dict(recipient_input)
 
@@ -448,6 +464,8 @@ class CertificateService:
                 file_info=file_info,
                 render_diagnostics=diagnostics,
             )
+            from app.services.analytics.cache_service import AnalyticsCacheService
+            await AnalyticsCacheService.invalidate_org(org_id)
 
         except Exception as exc:
             # 15. Mark as failed — P3.52

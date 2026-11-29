@@ -257,7 +257,14 @@ async def update_current_profile(
     data: UpdateProfileRequest,
     context: Dict[str, Any] = Depends(get_current_user_and_org)
 ):
-    updated = await AuthService.update_profile(user_id=context["user_id"], name=data.name)
+    updated = await AuthService.update_profile(
+        user_id=context["user_id"],
+        name=data.name,
+        phone=data.phone,
+        location=data.location,
+        bio=data.bio,
+        avatar_url=data.avatar_url,
+    )
     return APIResponse.ok(updated)
 
 

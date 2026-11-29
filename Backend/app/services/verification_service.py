@@ -115,14 +115,11 @@ class VerificationService:
                 user_agent=user_agent,
                 ip_hash=_hash_ip(ip_address),
             )
+            org_doc = await OrganizationRepository.get_by_id(str(org_id)) if org_id else None
             resp = PublicVerificationResponse(
                 valid=False,
                 status="revoked",
-                certificate=PublicCertificateDetail(
-                    certificate_number=doc.get("certificate_number", "Unknown"),
-                    recipient_name=doc.get("recipient", {}).get("name", "Recipient"),
-                    public_download_available=False,
-                ),
+                certificate=cls._build_public_detail(doc, org_doc, public_download_available=False),
                 revoked_at=doc.get("revoked_at"),
                 revocation_reason=doc.get("revocation_reason"),
                 verified_at=now,
@@ -137,6 +134,8 @@ class VerificationService:
 
         # 5. Check for expiration
         expires_at = doc.get("expires_at")
+        if isinstance(expires_at, datetime) and expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
         if expires_at and expires_at <= now:
             await VerificationEventRepository.create(
                 certificate_id=cert_id,
@@ -146,14 +145,11 @@ class VerificationService:
                 user_agent=user_agent,
                 ip_hash=_hash_ip(ip_address),
             )
+            org_doc = await OrganizationRepository.get_by_id(str(org_id)) if org_id else None
             resp = PublicVerificationResponse(
                 valid=False,
                 status="expired",
-                certificate=PublicCertificateDetail(
-                    certificate_number=doc.get("certificate_number", "Unknown"),
-                    recipient_name=doc.get("recipient", {}).get("name", "Recipient"),
-                    public_download_available=False,
-                ),
+                certificate=cls._build_public_detail(doc, org_doc, public_download_available=False),
                 expires_at=expires_at,
                 verified_at=now,
                 message="This certificate has expired.",
@@ -172,25 +168,10 @@ class VerificationService:
 
         # Fetch organization display name
         org_doc = await OrganizationRepository.get_by_id(str(org_id)) if org_id else None
-        issuer_name = org_doc.get("name") if org_doc else getattr(settings, "APP_NAME", "CertiFlow")
-
-        # Format issue date
         issued_dt = doc.get("issued_at") or doc.get("created_at")
-        issue_date_str = issued_dt.strftime("%d %B %Y") if isinstance(issued_dt, datetime) else str(issued_dt or "")
-
-        program_name = (
-            doc.get("data", {}).get("program_name")
-            or doc.get("data", {}).get("course")
-            or doc.get("template_snapshot", {}).get("template_name")
-            or "Certificate Program"
-        )
-
-        detail = PublicCertificateDetail(
-            certificate_number=doc.get("certificate_number", ""),
-            recipient_name=doc.get("recipient", {}).get("name", ""),
-            program_name=program_name,
-            issue_date=issue_date_str,
-            issuer_name=issuer_name,
+        detail = cls._build_public_detail(
+            doc,
+            org_doc,
             public_download_available=settings.PUBLIC_DOWNLOAD_ENABLED,
         )
 
@@ -210,6 +191,44 @@ class VerificationService:
         await VerificationCache.set(norm_code, cache_payload)
 
         return resp
+
+    @classmethod
+    def _build_public_detail(
+        cls,
+        doc: dict,
+        org_doc: Optional[dict],
+        public_download_available: bool = False,
+    ) -> PublicCertificateDetail:
+        issuer_name = org_doc.get("name") if org_doc else (doc.get("issuer_snapshot") or {}).get("name") or getattr(settings, "APP_NAME", "CertiFlow")
+        data = doc.get("data") or {}
+        issued_dt = doc.get("issued_at") or doc.get("created_at") or doc.get("issue_date") or data.get("issue_date")
+        issue_date_str = (
+            issued_dt.strftime("%d %B %Y") if isinstance(issued_dt, datetime) else str(issued_dt or "")
+        )
+        snap = doc.get("template_snapshot") or {}
+        recipient_name = (
+            (doc.get("recipient") or {}).get("name")
+            or data.get("recipient_name")
+            or data.get("name")
+            or doc.get("recipient_name")
+            or "Recipient"
+        )
+        program_name = (
+            data.get("program_name")
+            or data.get("course_name")
+            or data.get("course")
+            or snap.get("template_name")
+            or snap.get("name")
+            or "Certificate Program"
+        )
+        return PublicCertificateDetail(
+            certificate_number=doc.get("certificate_number", "Unknown"),
+            recipient_name=recipient_name,
+            program_name=program_name,
+            issue_date=issue_date_str,
+            issuer_name=issuer_name,
+            public_download_available=public_download_available,
+        )
 
     @classmethod
     async def verify_by_file(
@@ -253,19 +272,7 @@ class VerificationService:
         is_valid = (status == "generated")
 
         org_doc = await OrganizationRepository.get_by_id(str(doc.get("organization_id"))) if doc.get("organization_id") else None
-        issuer_name = org_doc.get("name") if org_doc else getattr(settings, "APP_NAME", "CertiFlow")
-
-        issued_dt = doc.get("issued_at") or doc.get("created_at")
-        issue_date_str = issued_dt.strftime("%d %B %Y") if isinstance(issued_dt, datetime) else str(issued_dt or "")
-
-        detail = PublicCertificateDetail(
-            certificate_number=doc.get("certificate_number", ""),
-            recipient_name=doc.get("recipient", {}).get("name", ""),
-            program_name=doc.get("template_snapshot", {}).get("template_name", "Certificate Program"),
-            issue_date=issue_date_str,
-            issuer_name=issuer_name,
-            public_download_available=settings.PUBLIC_DOWNLOAD_ENABLED,
-        )
+        detail = cls._build_public_detail(doc, org_doc, public_download_available=settings.PUBLIC_DOWNLOAD_ENABLED)
 
         return FileVerificationResponse(
             valid=is_valid,

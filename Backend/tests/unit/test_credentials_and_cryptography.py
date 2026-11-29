@@ -102,3 +102,25 @@ class TestSerializers:
         assert doc["credentialSubject"]["name"] == "Bob Smith"
         assert doc["credentialSubject"]["hasCertification"]["name"] == "Machine Learning Specialist"
         assert "credentialStatus" in doc
+
+
+class TestSampleVerifiableCredential:
+    @pytest.mark.asyncio
+    async def test_sample_signed_vc_verifies_and_detects_tampering(self):
+        from app.services.credential_verification_service import CredentialVerificationService
+
+        sample = CredentialVerificationService.get_sample_signed_vc()
+        assert "@context" in sample
+        assert "proof" in sample
+        assert "proofValue" in sample["proof"]
+
+        res = await CredentialVerificationService.verify_external_payload(sample)
+        assert res["valid"] is True
+        assert res["verification_status"] == "VALID"
+        assert res["signature_valid"] is True
+
+        tampered = dict(sample)
+        tampered["credentialSubject"] = dict(sample["credentialSubject"], name="Tampered Name")
+        tampered_res = await CredentialVerificationService.verify_external_payload(tampered)
+        assert tampered_res["valid"] is False
+        assert tampered_res["verification_status"] == "INVALID_SIGNATURE"

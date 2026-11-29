@@ -62,13 +62,13 @@ export function Navbar({ onWatchDemo }: NavbarProps) {
           </Link>
 
           {/* Desktop Navigation (14-15px) */}
-          <div className="hidden md:flex items-center gap-1.5">
+          <div className="hidden lg:flex items-center gap-1">
             {navLinks.map((link) => (
               <Link
                 key={link.label}
                 href={link.href}
                 className="
-                  px-3.5 py-2 text-[14px] font-medium
+                  px-3 py-2 text-[14px] font-medium whitespace-nowrap
                   text-[var(--color-text-secondary)]
                   hover:text-[var(--color-text)]
                   hover:bg-black/[0.03]
@@ -82,7 +82,7 @@ export function Navbar({ onWatchDemo }: NavbarProps) {
           </div>
 
           {/* Desktop Right (Demo, Log in, Create Certificates Free) */}
-          <div className="hidden md:flex items-center gap-3">
+          <div className="hidden lg:flex items-center gap-3 shrink-0">
             {onWatchDemo ? (
               <button
                 onClick={onWatchDemo}
@@ -135,8 +135,8 @@ export function Navbar({ onWatchDemo }: NavbarProps) {
           {/* Mobile Hamburger */}
           <button
             onClick={() => setMobileOpen(!mobileOpen)}
-            className="md:hidden p-2 text-[var(--color-text-secondary)] hover:text-[var(--color-text)] rounded-lg"
-            aria-label={mobileOpen ? "Close menu" : "Open menu"}
+            className="lg:hidden p-2 text-[var(--color-text-secondary)] hover:text-[var(--color-text)] rounded-lg"
+            aria-label={mobileOpen ? "Dismiss navigation menu" : "Open menu"}
           >
             {mobileOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
           </button>
@@ -150,7 +150,7 @@ export function Navbar({ onWatchDemo }: NavbarProps) {
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
-            className="fixed inset-0 z-50 bg-white pt-20 px-6 pb-8 flex flex-col md:hidden"
+            className="fixed inset-0 z-50 bg-white pt-20 px-6 pb-8 flex flex-col lg:hidden"
           >
             <div className="flex justify-between items-center pb-6 border-b border-[var(--color-border)]">
               <span className="text-[18px] font-bold">CERTIFLOW</span>

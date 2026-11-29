@@ -4,11 +4,22 @@ from bson import ObjectId
 from app.core.database import DatabaseManager
 
 
+def _attach_utc(value: Any) -> Any:
+    """Attach UTC timezone to naive datetime instances recursively for ISO-8601 serialization."""
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    if isinstance(value, dict):
+        return {k: _attach_utc(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_attach_utc(item) for item in value]
+    return value
+
+
 def serialize_doc(doc: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """Convert MongoDB _id to id string."""
+    """Convert MongoDB _id to id string and normalize naive datetimes to UTC."""
     if not doc:
         return None
-    d = dict(doc)
+    d = _attach_utc(dict(doc))
     if "_id" in d:
         d["id"] = str(d.pop("_id"))
     elif "id" not in d:

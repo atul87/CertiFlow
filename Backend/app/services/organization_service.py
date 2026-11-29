@@ -51,8 +51,10 @@ class OrganizationService:
             )
 
         updates = {}
-        if data.name is not None:
-            updates["name"] = data.name
+        for field in ("name", "website", "description", "contact_email", "domain", "logo_url"):
+            val = getattr(data, field, None)
+            if val is not None:
+                updates[field] = val.strip() if isinstance(val, str) else val
 
         if not updates:
             org = await OrganizationRepository.get_by_id(org_id)

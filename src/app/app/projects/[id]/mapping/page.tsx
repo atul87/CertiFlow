@@ -1,247 +1,179 @@
 "use client";
 
-import { use, useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
-import {
-  ArrowLeft,
-  ArrowRight,
-  Sparkles,
-  CheckCircle2,
-  Sliders,
-  Check,
-  RotateCcw,
-  Palette,
-  Eye,
-  Info,
-} from "lucide-react";
+import { useParams } from "next/navigation";
+import { ArrowLeft, ArrowRight, CheckCircle2, FileSpreadsheet } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { ProjectPipelineHeader } from "@/components/project/ProjectPipelineHeader";
+import { api } from "@/lib/api";
+import { matchColumnsToTags } from "@/lib/field-matcher";
+import type { Template, ImportRecord } from "@/types";
 
-interface MappingItem {
-  tag: string;
-  label: string;
-  selectedColumn: string;
-  confidence: number;
-  sampleValue: string;
-}
+export default function ProjectMappingPage() {
+  const params = useParams();
+  const projectId = params?.id as string;
 
-const DEFAULT_MAPPINGS: MappingItem[] = [
-  {
-    tag: "{{NAME}}",
-    label: "Recipient Name",
-    selectedColumn: "Full Name",
-    confidence: 99,
-    sampleValue: "Atul Kumar",
-  },
-  {
-    tag: "{{COURSE}}",
-    label: "Course / Event Title",
-    selectedColumn: "Course",
-    confidence: 96,
-    sampleValue: "Advanced Deep Learning & AI Systems",
-  },
-  {
-    tag: "{{DATE}}",
-    label: "Issue Date",
-    selectedColumn: "Completion Date",
-    confidence: 95,
-    sampleValue: "September 28, 2026",
-  },
-  {
-    tag: "{{SCORE}}",
-    label: "Score / Grade",
-    selectedColumn: "Score",
-    confidence: 94,
-    sampleValue: "98% (Honors Distinction)",
-  },
-  {
-    tag: "{{CERTIFICATE_ID}}",
-    label: "Cryptographic Certificate UUID",
-    selectedColumn: "AUTO_GENERATED_HASH",
-    confidence: 100,
-    sampleValue: "CERT-AF72K9 (Auto Generated)",
-  },
-];
+  const [template, setTemplate] = useState<Template | null>(null);
+  const [imports, setImports] = useState<ImportRecord[]>([]);
+  const [selectedImportId, setSelectedImportId] = useState<string>("");
+  const [mapping, setMapping] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-const CSV_COLUMNS = [
-  "Full Name",
-  "Course",
-  "Completion Date",
-  "Score",
-  "Recipient Email",
-  "AUTO_GENERATED_HASH",
-  "— Do not map —",
-];
+  useEffect(() => {
+    Promise.all([api.templates.get(projectId), api.imports.list({ limit: 20 })])
+      .then(([t, impRes]) => {
+        setTemplate(t);
+        const list = impRes?.items || [];
+        setImports(list);
+        if (list[0]?.id) setSelectedImportId(list[0].id);
+      })
+      .catch((err) => {
+        setErrorMsg(err instanceof Error ? err.message : "Failed to load template and imports.");
+      });
+  }, [projectId]);
 
-export default function FieldMappingPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = use(params);
-  const [mappings, setMappings] = useState<MappingItem[]>(DEFAULT_MAPPINGS);
-  const [autoMatchedNotice, setAutoMatchedNotice] = useState(false);
+  const activeImport = imports.find((i) => i.id === selectedImportId);
+  const targetFields = template?.variable_tags?.length
+    ? template.variable_tags
+    : ["recipient_name", "recipient_email", "program_name", "issue_date"];
 
-  const handleColumnChange = (tag: string, col: string) => {
-    setMappings((prev) =>
-      prev.map((m) =>
-        m.tag === tag
-          ? {
-              ...m,
-              selectedColumn: col,
-              confidence: col === "— Do not map —" ? 0 : 100,
-            }
-          : m
-      )
-    );
+  useEffect(() => {
+    if (!activeImport) return;
+    const headers = activeImport.column_headers || [];
+    const fields = template?.variable_tags?.length
+      ? template.variable_tags
+      : ["recipient_name", "recipient_email", "program_name", "issue_date"];
+    const tagged = fields.map((f) => {
+      const upper = f.replace(/^\{\{|\}\}$/g, "").toUpperCase();
+      if (upper === "RECIPIENT_NAME" || upper === "NAME") return "{{NAME}}";
+      if (upper === "PROGRAM_NAME" || upper === "COURSE" || upper === "COURSE_NAME") return "{{COURSE}}";
+      if (upper === "ISSUE_DATE" || upper === "DATE") return "{{DATE}}";
+      if (upper === "RECIPIENT_EMAIL" || upper === "EMAIL") return "{{EMAIL}}";
+      return `{{${upper}}}`;
+    });
+    const matchedResults = matchColumnsToTags(headers, tagged);
+    const nextMap: Record<string, string> = {};
+    fields.forEach((field, idx) => {
+      const res = matchedResults[tagged[idx]];
+      if (res?.matchedHeader && res.matchedHeader !== "AUTO_GENERATED_HASH") {
+        nextMap[field] = res.matchedHeader;
+      }
+    });
+    setMapping(nextMap);
+  }, [activeImport, template]);
+
+  const handleSaveMapping = async () => {
+    if (!selectedImportId) return;
+    setSaving(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      await api.imports.saveMapping(selectedImportId, mapping);
+      await api.imports.validate(selectedImportId);
+      setStatusMsg("Mapping saved and import validated.");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to save column mapping.");
+    } finally {
+      setSaving(false);
+    }
   };
-
-  const handleAutoMatch = () => {
-    setMappings(DEFAULT_MAPPINGS);
-    setAutoMatchedNotice(true);
-    setTimeout(() => setAutoMatchedNotice(false), 3000);
-  };
-
-  const allMapped = mappings.every((m) => m.selectedColumn !== "— Do not map —");
 
   return (
-    <div className="min-h-screen bg-[var(--color-background)] flex flex-col">
-      {/* 5-Step Pipeline Header */}
-      <ProjectPipelineHeader
-        projectId={id || "proj-ai-2026"}
-        projectName="AI Workshop 2026"
-        currentStep="mapping"
-        recipientCount={500}
-      />
+    <div className="p-6 lg:p-8 space-y-6 max-w-screen-xl mx-auto">
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <Link
+          href={`/app/projects/${projectId}`}
+          className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          Back to Project
+        </Link>
+        <Button size="sm" asChild>
+          <Link href={`/app/projects/${projectId}/preview`}>
+            Continue to Preview
+            <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+          </Link>
+        </Button>
+      </div>
 
-      {/* Main Content */}
-      <main className="container-marketing py-8 flex-1 space-y-6 max-w-4xl mx-auto">
-        {/* Step Guide Banner */}
-        <div className="bg-white rounded-2xl border border-[var(--color-border)] p-6 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-indigo-50 text-indigo-700">
-                Step 2 of 5
-              </span>
-              <h1 className="text-[18px] font-bold text-gray-900">
-                Field Mapping Studio
-              </h1>
-            </div>
-            <p className="text-[13px] text-gray-500 max-w-2xl">
-              Connect template placeholders to your CSV headers with intelligent 5-tier fuzzy matching.
-            </p>
-          </div>
+      <div>
+        <h1 className="text-[22px] font-bold text-[var(--color-text)]">
+          Column Mapping {template ? `— ${template.name}` : ""}
+        </h1>
+        <p className="text-[13px] text-[var(--color-text-secondary)] mt-0.5">
+          Map uploaded CSV headers to the template&apos;s dynamic variable fields.
+        </p>
+      </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <Button size="sm" variant="secondary" onClick={handleAutoMatch} className="gap-1.5 text-[12px] h-9">
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Auto-Match All</span>
-            </Button>
-            <Button size="sm" asChild className="gap-1.5 text-[12px] h-9 font-semibold">
-              <Link href={`/app/projects/${id || "proj-ai-2026"}/editor`}>
-                <Palette className="w-3.5 h-3.5" />
-                <span>Step 3: Studio</span>
-              </Link>
-            </Button>
-          </div>
+      {errorMsg && (
+        <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-[13px] text-red-700">
+          {errorMsg}
         </div>
+      )}
+      {statusMsg && (
+        <div className="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-[13px] text-emerald-700 flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4" />
+          <span>{statusMsg}</span>
+        </div>
+      )}
 
-        {autoMatchedNotice && (
-          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[13px] flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>Fuzzy matching algorithm successfully mapped all template variables with &gt;90% confidence.</span>
+      {imports.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-[var(--color-border)] p-10 text-center space-y-3">
+          <FileSpreadsheet className="w-8 h-8 text-gray-300 mx-auto" />
+          <p className="text-[14px] font-semibold text-[var(--color-text)]">No recipient datasets uploaded yet</p>
+          <Button asChild size="sm">
+            <Link href={`/app/projects/${projectId}/data`}>Upload CSV First</Link>
+          </Button>
+        </div>
+      ) : (
+        <div className="bg-white rounded-2xl border border-[var(--color-border)] p-6 space-y-5">
+          <div>
+            <label className="block text-[12px] font-bold text-[var(--color-text)] mb-1.5">
+              Select Dataset
+            </label>
+            <select
+              value={selectedImportId}
+              onChange={(e) => setSelectedImportId(e.target.value)}
+              className="w-full max-w-md px-3.5 py-2.5 rounded-xl border border-[var(--color-border)] text-[13px] bg-white"
+            >
+              {imports.map((imp) => (
+                <option key={imp.id} value={imp.id}>
+                  {imp.original_filename} ({imp.valid_rows || imp.total_rows} rows)
+                </option>
+              ))}
+            </select>
           </div>
-        )}
 
-        {/* Mapping Rows */}
-        <div className="bg-white rounded-2xl border border-[var(--color-border)] p-6 shadow-2xs space-y-4">
-          <div className="grid grid-cols-12 text-[11px] font-bold uppercase tracking-wider text-gray-400 pb-2 border-b border-[var(--color-border)]">
-            <div className="col-span-4">Certificate Template Tag</div>
-            <div className="col-span-1 text-center"></div>
-            <div className="col-span-4">Spreadsheet Column (CSV)</div>
-            <div className="col-span-3 text-right">Resolved Value</div>
-          </div>
-
-          <div className="divide-y divide-[var(--color-border)]">
-            {mappings.map((m) => (
-              <div key={m.tag} className="py-4 grid grid-cols-12 items-center gap-2 text-[13px]">
-                {/* Template Tag */}
-                <div className="col-span-4 flex items-center gap-2.5">
-                  <span className="font-mono bg-[var(--color-primary-light)] text-[var(--color-primary)] font-bold px-2.5 py-1 rounded-lg text-[12px]">
-                    {m.tag}
-                  </span>
-                  <div>
-                    <p className="font-semibold text-gray-800">{m.label}</p>
-                    <span className="text-[10px] text-emerald-600 font-medium">
-                      ✓ {m.confidence}% Confidence
-                    </span>
-                  </div>
+          <div className="divide-y divide-[var(--color-border)] border rounded-xl border-[var(--color-border)]">
+            {targetFields.map((field) => (
+              <div key={field} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <span className="font-mono text-[13px] font-bold text-indigo-700">{`{{${field}}}`}</span>
+                  <p className="text-[11px] text-[var(--color-text-tertiary)]">Template dynamic field</p>
                 </div>
-
-                {/* Arrow */}
-                <div className="col-span-1 text-center text-gray-400 font-bold">
-                  →
-                </div>
-
-                {/* CSV Column Selector */}
-                <div className="col-span-4">
-                  <select
-                    value={m.selectedColumn}
-                    onChange={(e) => handleColumnChange(m.tag, e.target.value)}
-                    className="w-full text-[13px] bg-[var(--color-background)] border border-[var(--color-border)] rounded-xl p-2 font-medium text-gray-800 focus:outline-none focus:border-[var(--color-primary)] cursor-pointer"
-                  >
-                    {CSV_COLUMNS.map((col) => (
-                      <option key={col} value={col}>
-                        {col === "AUTO_GENERATED_HASH" ? "⚡ Auto-Generate Unique QR UUID" : col}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Sample Value */}
-                <div className="col-span-3 text-right">
-                  <span className="text-[12px] font-mono text-gray-600 bg-gray-50 px-2 py-1 rounded border border-gray-200 truncate inline-block max-w-full">
-                    {m.sampleValue}
-                  </span>
-                </div>
+                <select
+                  value={mapping[field] || ""}
+                  onChange={(e) => setMapping((prev) => ({ ...prev, [field]: e.target.value }))}
+                  className="sm:w-64 px-3 py-2 rounded-lg border border-[var(--color-border)] text-[13px] bg-white"
+                >
+                  <option value="">-- Unmapped --</option>
+                  {(activeImport?.column_headers || []).map((col) => (
+                    <option key={col} value={col}>{col}</option>
+                  ))}
+                </select>
               </div>
             ))}
           </div>
-        </div>
 
-        {/* Verification Banner */}
-        <div className="p-5 rounded-2xl bg-white border border-[var(--color-border)] shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-              <CheckCircle2 className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="text-[14px] font-bold text-gray-900">
-                {allMapped ? "All 5 Dynamic Tags Successfully Mapped" : "Review Incomplete Field Mappings"}
-              </p>
-              <p className="text-[12px] text-gray-500">
-                Next: Customize the certificate vector layout in the Canvas Studio, or skip directly to Live Preview.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <Button size="sm" variant="secondary" asChild className="h-9 text-[12px]">
-              <Link href={`/app/projects/${id || "proj-ai-2026"}/editor`}>
-                <Palette className="w-3.5 h-3.5 mr-1 text-indigo-600" />
-                <span>Open Canvas Studio</span>
-              </Link>
-            </Button>
-            <Button size="sm" asChild className="h-9 text-[12px] font-semibold gap-1">
-              <Link href={`/app/projects/${id || "proj-ai-2026"}/preview`}>
-                <span>Step 4: Live Preview</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
+          <div className="flex justify-end">
+            <Button onClick={handleSaveMapping} loading={saving}>
+              Save Mapping & Validate
             </Button>
           </div>
         </div>
-      </main>
+      )}
     </div>
   );
 }

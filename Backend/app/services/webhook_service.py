@@ -65,7 +65,21 @@ class WebhookService:
 
     @classmethod
     async def list_endpoints(cls, org_id: str) -> List[Dict[str, Any]]:
-        return await WebhookRepository.list_endpoints_by_org(org_id)
+        endpoints = await WebhookRepository.list_endpoints_by_org(org_id)
+        if not endpoints:
+            return []
+        stats_map = await WebhookRepository.get_endpoint_delivery_stats(org_id)
+        for ep in endpoints:
+            st = stats_map.get(ep["id"])
+            if st:
+                ep["delivery_count"] = st["delivery_count"]
+                ep["success_rate"] = st["success_rate"]
+                ep["last_triggered_at"] = st["last_triggered_at"]
+            else:
+                ep["delivery_count"] = 0
+                ep["success_rate"] = 100.0
+                ep["last_triggered_at"] = None
+        return endpoints
 
     @classmethod
     async def get_endpoint(cls, endpoint_id: str, org_id: str) -> Dict[str, Any]:

@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api, tokenStorage } from "@/lib/api-client";
+import { parseUtcDate, formatShortDate } from "@/lib/date";
 import type { Invoice, PlanPricing, Subscription, UsageMeter } from "@/types";
 
 function Skeleton({ className = "" }: { className?: string }) {
@@ -84,10 +85,11 @@ const PLANS = [
 
 // ─── Usage meter bar ──────────────────────────────────────────────────────────
 function UsageBar({ meter }: { meter: UsageMeter }) {
-  const pct = Math.min((meter.used / meter.limit) * 100, 100);
-  const warning = pct >= 80;
-  const critical = pct >= 95;
-  const colorClass = critical ? "bg-red-500" : warning ? "bg-amber-400" : `bg-${meter.color || "indigo"}-500`;
+  const isUnlimited = meter.limit < 0;
+  const pct = isUnlimited || meter.limit === 0 ? 0 : Math.min((meter.used / meter.limit) * 100, 100);
+  const warning = !isUnlimited && pct >= 80;
+  const critical = !isUnlimited && pct >= 95;
+  const colorClass = critical ? "bg-red-500" : warning ? "bg-amber-400" : "bg-indigo-500";
   const trackClass = critical ? "bg-red-100" : warning ? "bg-amber-50" : "bg-gray-100";
 
   const fmt = (n: number, u: string) => {
@@ -102,7 +104,7 @@ function UsageBar({ meter }: { meter: UsageMeter }) {
       <div className="flex items-center justify-between text-[12px]">
         <span className="font-semibold text-[var(--color-text)]">{meter.label}</span>
         <span className={`font-bold ${critical ? "text-red-600" : warning ? "text-amber-600" : "text-[var(--color-text-secondary)]"}`}>
-          {fmt(meter.used, meter.unit)} / {fmt(meter.limit, meter.unit)}
+          {fmt(meter.used, meter.unit)} / {isUnlimited ? "Unlimited" : fmt(meter.limit, meter.unit)}
           {meter.unit !== "GB" && meter.unit !== "seats" && ` ${meter.unit}`}
         </span>
       </div>
@@ -110,7 +112,9 @@ function UsageBar({ meter }: { meter: UsageMeter }) {
         <div className={`h-2.5 rounded-full transition-all duration-700 ${colorClass}`} style={{ width: `${pct}%` }} />
       </div>
       <div className="flex items-center justify-between">
-        <span className="text-[10px] text-[var(--color-text-tertiary)]">{Math.round(pct)}% used</span>
+        <span className="text-[10px] text-[var(--color-text-tertiary)]">
+          {isUnlimited ? "Unlimited quota on current plan" : `${Math.round(pct)}% used`}
+        </span>
         {warning && (
           <span className={`text-[10px] font-semibold ${critical ? "text-red-500" : "text-amber-500"}`}>
             {critical ? "⚠ At limit — overage applies" : "Approaching limit"}
@@ -335,9 +339,11 @@ export default function BillingPage() {
     }
   };
 
-  const daysLeft = subscription ? Math.max(0, Math.ceil((new Date(subscription.current_period_end).getTime() - Date.now()) / 86400000)) : 0;
+  const periodEndMs = parseUtcDate(subscription?.current_period_end)?.getTime() ?? Date.now();
+  const periodStartMs = parseUtcDate(subscription?.current_period_start)?.getTime() ?? Date.now();
+  const daysLeft = subscription ? Math.max(0, Math.ceil((periodEndMs - Date.now()) / 86400000)) : 0;
   const periodPct = subscription
-    ? Math.min(100, Math.max(0, Math.round(((Date.now() - new Date(subscription.current_period_start).getTime()) / Math.max(1, new Date(subscription.current_period_end).getTime() - new Date(subscription.current_period_start).getTime())) * 100)))
+    ? Math.min(100, Math.max(0, Math.round(((Date.now() - periodStartMs) / Math.max(1, periodEndMs - periodStartMs)) * 100)))
     : 0;
 
   const fmtAmount = (amount: number, currency: string) =>

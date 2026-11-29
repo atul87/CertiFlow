@@ -18,12 +18,14 @@ import { useEditorStore } from "../use-editor-store";
 interface EditorTopBarProps {
   projectId: string;
   projectName?: string;
+  mode?: "template" | "project";
   onOpenExportModal: () => void;
 }
 
 export function EditorTopBar({
   projectId,
-  projectName = "AI Workshop 2026",
+  projectName = "Certificate Template",
+  mode = "template",
   onOpenExportModal,
 }: EditorTopBarProps) {
   const {
@@ -40,8 +42,10 @@ export function EditorTopBar({
     recipients,
     activeRecipientIndex,
     setActiveRecipientIndex,
+    orientation,
     isSaving,
     lastSavedAt,
+    saveError,
     saveCanvas,
   } = useEditorStore();
 
@@ -65,9 +69,9 @@ export function EditorTopBar({
       {/* Left: Navigation & Project Context */}
       <div className="flex items-center gap-3">
         <Link
-          href={`/app/projects/${projectId}`}
+          href={mode === "project" ? `/app/projects/${projectId}` : `/app/templates/${projectId}`}
           className="p-1.5 rounded-lg text-gray-500 hover:text-black hover:bg-gray-100 transition-colors"
-          title="Back to Project Overview"
+          title={mode === "project" ? "Back to Project Overview" : "Back to Template"}
         >
           <ArrowLeft className="w-4 h-4" />
         </Link>
@@ -75,11 +79,11 @@ export function EditorTopBar({
         <div className="h-4 w-px bg-gray-200" />
 
         <div className="flex items-center gap-2">
-          <span className="font-semibold text-[14px] text-[var(--color-text)]">
+          <span className="font-semibold text-[14px] text-[var(--color-text)] truncate max-w-[200px]">
             {projectName}
           </span>
-          <Badge variant="outline" className="text-[10px] font-mono py-0 text-gray-500">
-            A4 300 DPI
+          <Badge variant="outline" className="text-[10px] font-mono py-0 text-gray-500 capitalize">
+            A4 {orientation} 300 DPI
           </Badge>
         </div>
 
@@ -196,17 +200,29 @@ export function EditorTopBar({
 
         {/* Save indicator button */}
         <button
-          onClick={saveCanvas}
-          className="text-[11px] text-gray-500 flex items-center gap-1.5 hover:text-gray-800 transition-colors px-2 py-1 rounded"
+          onClick={() => { void saveCanvas(); }}
+          disabled={isSaving}
+          title={saveError || "Save template layout"}
+          className={`text-[11px] flex items-center gap-1.5 transition-colors px-2.5 py-1 rounded-lg border ${
+            saveError
+              ? "text-red-700 bg-red-50 border-red-200"
+              : lastSavedAt === "Unsaved changes"
+              ? "text-amber-700 bg-amber-50 border-amber-200 font-semibold"
+              : "text-gray-600 border-transparent hover:bg-gray-100"
+          }`}
         >
           <span
             className={`w-1.5 h-1.5 rounded-full ${
               isSaving
                 ? "bg-amber-400 animate-ping"
+                : saveError
+                ? "bg-red-500"
+                : lastSavedAt === "Unsaved changes"
+                ? "bg-amber-500"
                 : "bg-emerald-500"
             }`}
           />
-          <span>{isSaving ? "Saving..." : lastSavedAt}</span>
+          <span>{isSaving ? "Saving…" : saveError ? "Save failed" : lastSavedAt}</span>
         </button>
 
         {/* Export sample */}
@@ -217,13 +233,19 @@ export function EditorTopBar({
           onClick={onOpenExportModal}
         >
           <Download className="w-3 h-3 mr-1" />
-          Sample PDF
+          Preview Export
         </Button>
 
-        {/* Next step: Step 4 Live Preview Studio */}
+        {/* Next step */}
         <Button size="sm" className="h-8 text-[12px] font-semibold gap-1.5 shadow-xs" asChild>
-          <Link href={`/app/projects/${projectId}/preview`}>
-            <span>Step 4: Live Preview</span>
+          <Link
+            href={
+              mode === "project"
+                ? `/app/projects/${projectId}/preview`
+                : `/app/issuance?create=1&template=${projectId}`
+            }
+          >
+            <span>{mode === "project" ? "Live Preview" : "Launch Issuance"}</span>
             <ChevronRight className="w-3.5 h-3.5" />
           </Link>
         </Button>

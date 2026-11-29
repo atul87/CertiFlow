@@ -38,6 +38,10 @@ class UserResponse(BaseModel):
     id: str
     email: EmailStr
     name: str
+    phone: Optional[str] = None
+    location: Optional[str] = None
+    bio: Optional[str] = None
+    avatar_url: Optional[str] = None
     is_active: bool
     email_verified: bool
     created_at: datetime

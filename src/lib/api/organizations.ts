@@ -14,7 +14,14 @@ export const organizationsApi = {
   update: (payload: Partial<Organization>) =>
     apiRequest<Organization>("/api/v1/organizations/me", {
       method: "PATCH",
-      body: JSON.stringify({ name: payload.name }),
+      body: JSON.stringify({
+        name: payload.name,
+        website: payload.website,
+        description: payload.description,
+        contact_email: payload.contact_email,
+        domain: payload.domain,
+        logo_url: payload.logo_url,
+      }),
     }),
 
   listMembers: () => apiRequest<OrganizationMember[]>("/api/v1/organizations/me/members"),

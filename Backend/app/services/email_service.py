@@ -192,7 +192,7 @@ class EmailService:
 
         org = await OrganizationRepository.get_by_id(org_id) or {"name": "Acme Institute", "website": "https://example.com"}
 
-        verification_url = f"{settings.BASE_URL}/verify/{cert_data.get('verification_code', 'preview')}"
+        verification_url = f"{settings.APP_BASE_URL.rstrip('/')}/verify/{cert_data.get('verification_code', 'preview')}"
         download_url = f"{settings.BASE_URL}/api/v1/certificates/preview/download?token=sample_preview"
 
         return EmailRenderService.render_email(

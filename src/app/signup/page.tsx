@@ -166,7 +166,7 @@ export default function SignupPage() {
 
             <Button type="submit" loading={loading} size="lg" className="w-full justify-center mt-2">
               <Sparkles className="w-4 h-4 mr-1.5" />
-              Create Account with Backend
+              Create Account
             </Button>
 
             {demoEnabled && (

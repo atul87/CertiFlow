@@ -47,7 +47,11 @@ class ReauthRequest(BaseModel):
 
 
 class UpdateProfileRequest(BaseModel):
-    name: str = Field(..., min_length=2, max_length=100, description="Updated full name")
+    name: Optional[str] = Field(None, min_length=2, max_length=100, description="Updated full name")
+    phone: Optional[str] = Field(None, max_length=40, description="Phone number")
+    location: Optional[str] = Field(None, max_length=120, description="City or timezone location")
+    bio: Optional[str] = Field(None, max_length=500, description="Short bio or role description")
+    avatar_url: Optional[str] = Field(None, max_length=500000, description="Profile avatar data URL or HTTPS URL")
 
 
 class ChangePasswordRequest(BaseModel):

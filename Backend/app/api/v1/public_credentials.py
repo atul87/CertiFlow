@@ -23,6 +23,12 @@ async def get_public_issuer_profile(issuer_id: str):
     return APIResponse.ok(PublicIssuerProfileResponse(**profile))
 
 
+@router.get("/credentials/sample")
+async def get_sample_w3c_credential():
+    """Return a valid Ed25519-signed sample W3C VC v2.0 JSON-LD document for verifier testing."""
+    return APIResponse.ok(CredentialVerificationService.get_sample_signed_vc())
+
+
 @router.get("/credentials/{credential_id}", response_model=APIResponse[PublicCredentialResponse])
 async def get_public_credential(credential_id: str):
     """

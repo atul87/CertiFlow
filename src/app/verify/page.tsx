@@ -158,7 +158,7 @@ export default function PublicVerifyDirectoryPage() {
 
           {/* Verification Tabs */}
           <div className="flex justify-center">
-            <div className="inline-flex p-1 rounded-xl bg-gray-100 border border-[var(--color-border)] text-[13px] font-semibold">
+            <div className="inline-flex flex-wrap justify-center gap-1 p-1 rounded-xl bg-gray-100 border border-[var(--color-border)] text-[13px] font-semibold max-w-full">
               <button
                 onClick={() => setActiveTab("code")}
                 className={`px-4 py-2 rounded-lg transition-all flex items-center gap-2 ${
@@ -420,26 +420,22 @@ export default function PublicVerifyDirectoryPage() {
 
               <div className="flex justify-between items-center">
                 <button
-                  onClick={() =>
-                    setJsonInput(
-                      JSON.stringify(
-                        {
-                          "@context": ["https://www.w3.org/ns/credentials/v2"],
-                          id: "urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6",
-                          type: ["VerifiableCredential", "CertificateCredential"],
-                          issuer: "did:web:certiflow.io:issuers:org_01",
-                          validFrom: "2026-09-28T00:00:00Z",
-                          credentialSubject: {
-                            id: "did:key:z6MkhaXgBZDvotDkL5257faiz4898XnpGnxC65482390",
-                            name: "Atul Kumar",
-                            achievement: "Advanced Deep Learning & AI Systems",
-                          },
-                        },
-                        null,
-                        2
-                      )
-                    )
-                  }
+                  type="button"
+                  onClick={async () => {
+                    setJsonResult(null);
+                    try {
+                      const sampleDoc = await api.public.getSampleCredential();
+                      if (!sampleDoc || !sampleDoc.proof) {
+                        throw new Error("Could not load signed sample credential.");
+                      }
+                      setJsonInput(JSON.stringify(sampleDoc, null, 2));
+                    } catch (err) {
+                      setJsonResult({
+                        valid: false,
+                        message: err instanceof Error ? err.message : "Failed to load sample credential.",
+                      });
+                    }
+                  }}
                   className="text-[12px] text-[var(--color-primary)] hover:underline font-medium cursor-pointer"
                 >
                   Load Sample W3C JSON-LD

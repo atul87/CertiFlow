@@ -168,3 +168,47 @@ class TestVerificationSchemasAndPrivacy:
         assert items[0].type == "generated"
         assert items[1].type == "verified_valid"
         assert items[2].type == "revoked"
+
+
+class TestVerificationDetailAndUtcSerialization:
+    def test_build_public_detail_preserves_metadata_for_revoked_certificates(self):
+        from app.services.verification_service import VerificationService
+
+        cert = {
+            "certificate_number": "CERT-REV-001",
+            "status": "revoked",
+            "issue_date": "2026-11-28",
+            "data": {"recipient_name": "Aria Sharma", "course": "Distributed Systems"},
+            "template_snapshot": {"template_name": "Honors Diploma"},
+            "issuer_snapshot": {"name": "CertiFlow Academy"},
+        }
+        detail = VerificationService._build_public_detail(
+            cert,
+            {"name": "CertiFlow Academy"},
+            public_download_available=False,
+        )
+        assert detail.certificate_number == "CERT-REV-001"
+        assert detail.recipient_name == "Aria Sharma"
+        assert detail.program_name == "Distributed Systems"
+        assert detail.issue_date == "2026-11-28"
+        assert detail.issuer_name == "CertiFlow Academy"
+        assert detail.public_download_available is False
+
+        fallback_cert = {
+            "certificate_number": "CERT-REV-002",
+            "status": "revoked",
+            "data": {"recipient_name": "Aria Sharma"},
+            "template_snapshot": {"template_name": "Honors Diploma"},
+        }
+        fallback_detail = VerificationService._build_public_detail(fallback_cert, None, public_download_available=False)
+        assert fallback_detail.program_name == "Honors Diploma"
+
+    def test_serialize_doc_attaches_utc_to_naive_datetimes(self):
+        from app.repositories.user_repository import serialize_doc
+
+        naive_dt = datetime(2026, 11, 28, 12, 30, 0)
+        out = serialize_doc({"_id": "abc", "created_at": naive_dt, "nested": {"updated_at": naive_dt}})
+        assert out is not None
+        assert out["id"] == "abc"
+        assert out["created_at"].tzinfo == timezone.utc
+        assert out["nested"]["updated_at"].tzinfo == timezone.utc

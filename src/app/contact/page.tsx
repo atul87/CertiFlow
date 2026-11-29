@@ -17,17 +17,41 @@ import { Footer } from "@/components/marketing/footer";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
+import { apiRequest } from "@/lib/api/client";
+
 export default function ContactPage() {
   const [submitted, setSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [form, setForm] = useState({
+    name: "",
+    email: "",
+    organization: "",
+    volume: "500",
+    message: "",
+  });
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
-    setTimeout(() => {
-      setIsSubmitting(false);
+    setSubmitError(null);
+    try {
+      await apiRequest("/api/v1/public/contact", {
+        method: "POST",
+        body: JSON.stringify({
+          name: form.name.trim(),
+          email: form.email.trim(),
+          organization: form.organization.trim() || undefined,
+          subject: `Enterprise Inquiry (${form.volume} certs/month)`,
+          message: form.message.trim() || `Interested in CertiFlow for ~${form.volume} certificates/month.`,
+        }),
+      });
       setSubmitted(true);
-    }, 1000);
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : "Failed to submit inquiry. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -113,6 +137,11 @@ export default function ContactPage() {
                   <h3 className="text-[18px] font-bold text-gray-900 mb-2">
                     Send Us a Message
                   </h3>
+                  {submitError && (
+                    <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-[12px] text-red-700">
+                      {submitError}
+                    </div>
+                  )}
 
                   <div>
                     <label className="block text-[12px] font-semibold text-gray-700 mb-1">
@@ -121,6 +150,8 @@ export default function ContactPage() {
                     <input
                       required
                       type="text"
+                      value={form.name}
+                      onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
                       placeholder="Jane Doe"
                       className="w-full px-3 py-2 rounded-xl border border-[var(--color-border)] text-[13px]"
                     />
@@ -133,6 +164,8 @@ export default function ContactPage() {
                     <input
                       required
                       type="email"
+                      value={form.email}
+                      onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
                       placeholder="jane@university.edu"
                       className="w-full px-3 py-2 rounded-xl border border-[var(--color-border)] text-[13px]"
                     />
@@ -145,6 +178,8 @@ export default function ContactPage() {
                     <input
                       required
                       type="text"
+                      value={form.organization}
+                      onChange={(e) => setForm((p) => ({ ...p, organization: e.target.value }))}
                       placeholder="Stanford AI Institute"
                       className="w-full px-3 py-2 rounded-xl border border-[var(--color-border)] text-[13px]"
                     />
@@ -154,7 +189,11 @@ export default function ContactPage() {
                     <label className="block text-[12px] font-semibold text-gray-700 mb-1">
                       Expected Certificate Volume
                     </label>
-                    <select className="w-full px-3 py-2 rounded-xl border border-[var(--color-border)] text-[13px] bg-white text-gray-700">
+                    <select
+                      value={form.volume}
+                      onChange={(e) => setForm((p) => ({ ...p, volume: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--color-border)] text-[13px] bg-white text-gray-700"
+                    >
                       <option value="500">Less than 500 certs / month</option>
                       <option value="2500">500 to 2,500 certs / month</option>
                       <option value="10000">2,500 to 10,000 certs / month</option>
@@ -167,7 +206,10 @@ export default function ContactPage() {
                       Message / Project Details
                     </label>
                     <textarea
+                      required
                       rows={3}
+                      value={form.message}
+                      onChange={(e) => setForm((p) => ({ ...p, message: e.target.value }))}
                       placeholder="Tell us about your upcoming event, conference, or certification pipeline..."
                       className="w-full px-3 py-2 rounded-xl border border-[var(--color-border)] text-[13px]"
                     />

@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api, API_BASE_URL, tokenStorage } from "@/lib/api-client";
+import { formatRelativeTime } from "@/lib/date";
 import type { ApiKey, Webhook as WebhookType, WebhookLog } from "@/types";
 
 function Skeleton({ className = "" }: { className?: string }) {
@@ -68,7 +69,7 @@ const SCOPES = [
 ];
 
 // ─── Copy button ──────────────────────────────────────────────────────────────
-function CopyButton({ value, className = "" }: { value: string; className?: string }) {
+function CopyButton({ value, className = "", label = "Copy to clipboard" }: { value: string; className?: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   const copy = () => {
     navigator.clipboard.writeText(value);
@@ -76,27 +77,22 @@ function CopyButton({ value, className = "" }: { value: string; className?: stri
     setTimeout(() => setCopied(false), 1500);
   };
   return (
-    <button onClick={copy} className={`p-1.5 rounded-lg text-gray-400 hover:text-[var(--color-primary)] hover:bg-[var(--color-primary-subtle)] transition-colors ${className}`}>
+    <button onClick={copy} aria-label={label} title={label} className={`p-1.5 rounded-lg text-gray-400 hover:text-[var(--color-primary)] hover:bg-[var(--color-primary-subtle)] transition-colors ${className}`}>
       {copied ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
     </button>
   );
 }
 
 // ─── API Key card ──────────────────────────────────────────────────────────────
-function ApiKeyCard({ apiKey, onRevoke }: { apiKey: ApiKey; onRevoke: (id: string) => void }) {
+function ApiKeyCard({ apiKey, onRevoke, onDelete }: { apiKey: ApiKey; onRevoke: (id: string) => void; onDelete: (id: string) => void }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const relTime = (iso: string) => {
-    const d = (Date.now() - new Date(iso).getTime()) / 1000;
-    if (d < 3600) return `${Math.round(d / 60)}m ago`;
-    if (d < 86400) return `${Math.round(d / 3600)}h ago`;
-    return `${Math.round(d / 86400)}d ago`;
-  };
+  const relTime = formatRelativeTime;
 
   const displayKey = `${apiKey.key_prefix}${"•".repeat(20)}${apiKey.last_four}`;
   const isRevoked = apiKey.status === "revoked";
 
   return (
-    <div className={`bg-white rounded-2xl border shadow-xs p-5 transition-all ${isRevoked ? "border-gray-200 opacity-60" : "border-[var(--color-border)] hover:shadow-sm"}`}>
+    <div className={`bg-white rounded-2xl border shadow-xs p-5 transition-all ${isRevoked ? "border-gray-200 opacity-75" : "border-[var(--color-border)] hover:shadow-sm"}`}>
       <div className="flex items-start justify-between mb-3">
         <div>
           <div className="flex items-center gap-2">
@@ -107,23 +103,30 @@ function ApiKeyCard({ apiKey, onRevoke }: { apiKey: ApiKey; onRevoke: (id: strin
           </div>
           <p className="text-[11px] text-[var(--color-text-tertiary)] mt-0.5" suppressHydrationWarning>Created {relTime(apiKey.created_at)}{apiKey.last_used_at ? ` · Last used ${relTime(apiKey.last_used_at)}` : " · Never used"}</p>
         </div>
-        {!isRevoked && (
-          <div className="relative">
-            <button onClick={() => setMenuOpen(o => !o)} className="p-1.5 rounded-lg text-gray-300 hover:text-gray-700 hover:bg-gray-100 transition-colors">
-              <MoreHorizontal className="w-4 h-4" />
-            </button>
-            {menuOpen && (
-              <>
-                <div className="fixed inset-0 z-10" onClick={() => setMenuOpen(false)} />
-                <div className="absolute right-0 top-full mt-1 z-20 w-36 bg-white border border-[var(--color-border)] rounded-xl shadow-lg py-1.5">
-                  <button onClick={() => { setMenuOpen(false); onRevoke(apiKey.id); }} className="flex items-center gap-2 w-full px-3.5 py-2 text-[13px] text-red-600 hover:bg-red-50">
-                    <Trash2 className="w-3.5 h-3.5" />Revoke
+        <div className="relative">
+          <button
+            onClick={() => setMenuOpen(o => !o)}
+            aria-label={`Actions for ${apiKey.name}`}
+            className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors"
+          >
+            <MoreHorizontal className="w-4 h-4" />
+          </button>
+          {menuOpen && (
+            <>
+              <div className="fixed inset-0 z-10" onClick={() => setMenuOpen(false)} />
+              <div className="absolute right-0 top-full mt-1 z-20 w-40 bg-white border border-[var(--color-border)] rounded-xl shadow-lg py-1.5">
+                {!isRevoked ? (
+                  <button onClick={() => { setMenuOpen(false); onRevoke(apiKey.id); }} className="flex items-center gap-2 w-full px-3.5 py-2 text-[13px] text-amber-700 hover:bg-amber-50">
+                    <Trash2 className="w-3.5 h-3.5" />Revoke Key
                   </button>
-                </div>
-              </>
-            )}
-          </div>
-        )}
+                ) : null}
+                <button onClick={() => { setMenuOpen(false); onDelete(apiKey.id); }} className="flex items-center gap-2 w-full px-3.5 py-2 text-[13px] text-red-600 hover:bg-red-50">
+                  <Trash2 className="w-3.5 h-3.5" />Delete Key
+                </button>
+              </div>
+            </>
+          )}
+        </div>
       </div>
 
       {/* Key display */}
@@ -131,7 +134,7 @@ function ApiKeyCard({ apiKey, onRevoke }: { apiKey: ApiKey; onRevoke: (id: strin
         <code className="flex-1 text-[12px] font-mono text-emerald-400 truncate">
           {displayKey}
         </code>
-        <CopyButton value={displayKey} className="!text-gray-500 !hover:text-gray-300" />
+        <CopyButton value={displayKey} label={`Copy key prefix for ${apiKey.name}`} className="!text-gray-500 !hover:text-gray-300" />
       </div>
 
       {/* Scopes */}
@@ -153,12 +156,7 @@ function WebhookCard({ wh, onDelete, onToggle, onTest, onRotateSecret }: {
   onRotateSecret: (id: string) => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const relTime = (iso: string) => {
-    const d = (Date.now() - new Date(iso).getTime()) / 1000;
-    if (d < 3600) return `${Math.round(d / 60)}m ago`;
-    if (d < 86400) return `${Math.round(d / 3600)}h ago`;
-    return `${Math.round(d / 86400)}d ago`;
-  };
+  const relTime = formatRelativeTime;
 
   return (
     <div className={`bg-white rounded-2xl border shadow-xs p-5 hover:shadow-sm transition-all ${wh.status === "inactive" ? "opacity-70" : ""}`}
@@ -179,7 +177,7 @@ function WebhookCard({ wh, onDelete, onToggle, onTest, onRotateSecret }: {
           </div>
         </div>
         <div className="relative">
-          <button onClick={() => setMenuOpen(o => !o)} className="p-1.5 rounded-lg text-gray-300 hover:text-gray-700 hover:bg-gray-100 transition-colors">
+          <button onClick={() => setMenuOpen(o => !o)} aria-label={`Actions for webhook ${wh.name}`} className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors">
             <MoreHorizontal className="w-4 h-4" />
           </button>
           {menuOpen && (
@@ -215,11 +213,9 @@ function WebhookCard({ wh, onDelete, onToggle, onTest, onRotateSecret }: {
       {/* Stats */}
       <div className="flex items-center justify-between text-[11px] text-[var(--color-text-tertiary)] pt-3 border-t border-[var(--color-border)]">
         <span suppressHydrationWarning>{wh.last_triggered_at ? `Last fired ${relTime(wh.last_triggered_at)}` : "Never triggered"}</span>
-        {wh.success_rate > 0 && (
-          <span className={`font-bold ${wh.success_rate >= 95 ? "text-emerald-600" : wh.success_rate >= 80 ? "text-amber-600" : "text-red-500"}`}>
-            {wh.success_rate}% success
-          </span>
-        )}
+        <span className={`font-bold ${wh.success_rate >= 95 ? "text-emerald-600" : wh.success_rate >= 80 ? "text-amber-600" : wh.last_triggered_at ? "text-red-500" : "text-gray-400"}`}>
+          {wh.last_triggered_at ? `${wh.success_rate}% success` : "No deliveries yet"}
+        </span>
       </div>
     </div>
   );
@@ -423,56 +419,54 @@ type DevTab = "keys" | "webhooks" | "logs" | "docs";
 const BASE_URL = `${API_BASE_URL || (typeof window !== "undefined" ? window.location.origin : "")}/api/v1`;
 
 const CODE_SAMPLES: Record<string, string> = {
-  curl: `curl -X POST ${BASE_URL}/certificates \\
-  -H "Authorization: Bearer cf_live_••••••••••••••••••••••••••••••••" \\
+  curl: `curl -X POST ${BASE_URL}/certificates/generate \\
+  -H "Authorization: Bearer ck_live_••••••••••••••••••••••••••••••••" \\
   -H "Content-Type: application/json" \\
   -d '{
-    "template_id": "tmpl_abc123",
+    "template_version_id": "ver_abc123",
     "recipient": {
       "name": "Atul Kumar",
       "email": "atul@example.com"
     },
-    "variables": {
+    "data": {
       "program_name": "ML Workshop",
-      "completion_date": "2026-09-29"
+      "issue_date": "2026-09-29"
     }
   }'`,
-  python: `import certiflow
+  python: `import requests
 
-client = certiflow.Client(api_key="cf_live_••••••••••••••••••••••••••••••••")
-
-certificate = client.certificates.create(
-    template_id="tmpl_abc123",
-    recipient={
-        "name": "Atul Kumar",
-        "email": "atul@example.com",
-    },
-    variables={
-        "program_name": "ML Workshop",
-        "completion_date": "2026-09-29",
+response = requests.post(
+    "${BASE_URL}/certificates/generate",
+    headers={"Authorization": "Bearer ck_live_••••••••••••••••••••••••••••••••"},
+    json={
+        "template_version_id": "ver_abc123",
+        "recipient": {
+            "name": "Atul Kumar",
+            "email": "atul@example.com",
+        },
+        "data": {
+            "program_name": "ML Workshop",
+            "issue_date": "2026-09-29",
+        },
     },
 )
 
-print(certificate.verification_url)`,
-  node: `import CertiFlow from "@certiflow/node";
-
-const client = new CertiFlow({
-  apiKey: process.env.CERTIFLOW_API_KEY,
+print(response.json()["data"]["verification_url"])`,
+  node: `const res = await fetch("${BASE_URL}/certificates/generate", {
+  method: "POST",
+  headers: {
+    "Authorization": \`Bearer \${process.env.CERTIFLOW_API_KEY}\`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    template_id: "tmpl_abc123",
+    recipient: { name: "Atul Kumar", email: "atul@example.com" },
+    data: { program_name: "ML Workshop", issue_date: "2026-09-29" },
+  }),
 });
 
-const certificate = await client.certificates.create({
-  templateId: "tmpl_abc123",
-  recipient: {
-    name: "Atul Kumar",
-    email: "atul@example.com",
-  },
-  variables: {
-    programName: "ML Workshop",
-    completionDate: "2026-09-29",
-  },
-});
-
-console.log(certificate.verificationUrl);`,
+const { data } = await res.json();
+console.log(data.verification_url);`,
 };
 
 export default function DeveloperPage() {
@@ -582,6 +576,20 @@ export default function DeveloperPage() {
     }
   };
 
+  const handleDeleteKey = async (id: string) => {
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      if (!tokenStorage.isDemoMode()) {
+        await api.developer.deleteApiKey(id);
+      }
+      setApiKeys(prev => prev.filter(k => k.id !== id));
+      setStatusMsg("API key deleted.");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to delete API key.");
+    }
+  };
+
   const handleDeleteWh = async (id: string) => {
     setErrorMsg(null);
     setStatusMsg(null);
@@ -661,12 +669,7 @@ const STATIC_DEMO_LOGS = Array.from({ length: 10 }, (_, i) => ({
   at: new Date(BASE_DEV_LOG_TIME - i * 900000).toISOString(),
 }));
 
-  const relTime = (iso: string) => {
-    const d = (Date.now() - new Date(iso).getTime()) / 1000;
-    if (d < 60) return "just now";
-    if (d < 3600) return `${Math.round(d / 60)}m ago`;
-    return `${Math.round(d / 3600)}h ago`;
-  };
+  const relTime = formatRelativeTime;
 
   return (
     <div className="p-6 lg:p-8 space-y-6 max-w-screen-2xl mx-auto">
@@ -732,7 +735,7 @@ const STATIC_DEMO_LOGS = Array.from({ length: 10 }, (_, i) => ({
       {tab === "keys" && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {loading ? [1, 2].map(i => <div key={i} className="bg-white rounded-2xl border border-[var(--color-border)] p-5"><Skeleton className="h-32" /></div>) :
-            apiKeys.map(k => <ApiKeyCard key={k.id} apiKey={k} onRevoke={handleRevokeKey} />)}
+            apiKeys.map(k => <ApiKeyCard key={k.id} apiKey={k} onRevoke={handleRevokeKey} onDelete={handleDeleteKey} />)}
           <button onClick={() => setShowCreateKey(true)}
             className="bg-white rounded-2xl border-2 border-dashed border-[var(--color-border)] hover:border-indigo-400 hover:bg-indigo-50/20 transition-all group flex flex-col items-center justify-center gap-3 py-12 min-h-[140px]">
             <div className="w-10 h-10 rounded-xl border-2 border-dashed border-gray-200 group-hover:border-indigo-400 flex items-center justify-center transition-colors">
@@ -779,7 +782,7 @@ const STATIC_DEMO_LOGS = Array.from({ length: 10 }, (_, i) => ({
                     <span className={`col-span-1 text-center font-bold ${log.status < 300 ? "text-emerald-600" : "text-red-600"}`}>{log.status}</span>
                     <span className="col-span-2 text-right text-[var(--color-text-secondary)]">{log.latency}ms</span>
                     <span className="col-span-2 text-[var(--color-text-tertiary)] text-[11px] truncate">{log.key_prefix}</span>
-                    <span className="col-span-2 text-right text-[var(--color-text-tertiary)] text-[11px]" suppressHydrationWarning>{relTime(log.at)}</span>
+                    <span className="col-span-2 text-right text-[var(--color-text-tertiary)] text-[11px]" suppressHydrationWarning>{formatRelativeTime(log.at)}</span>
                   </div>
                 ))}
               </div>
@@ -852,7 +855,7 @@ const STATIC_DEMO_LOGS = Array.from({ length: 10 }, (_, i) => ({
               </div>
               <div className="relative">
                 <pre className="bg-gray-900 rounded-xl p-4 text-[11px] font-mono text-gray-300 overflow-x-auto leading-relaxed">{CODE_SAMPLES[codeLang]}</pre>
-                <CopyButton value={CODE_SAMPLES[codeLang]} className="absolute top-3 right-3 !text-gray-500 !hover:text-white" />
+                <CopyButton value={CODE_SAMPLES[codeLang]} label="Copy code example" className="absolute top-3 right-3 !text-gray-400 hover:!text-white" />
               </div>
             </div>
 
@@ -861,13 +864,13 @@ const STATIC_DEMO_LOGS = Array.from({ length: 10 }, (_, i) => ({
               <div className="space-y-2">
                 {[
                   { method: "GET", path: "/certificates", desc: "List all certificates" },
-                  { method: "POST", path: "/certificates", desc: "Issue a single certificate" },
+                  { method: "POST", path: "/certificates/generate", desc: "Generate a single certificate" },
                   { method: "GET", path: "/certificates/:id", desc: "Get certificate details" },
-                  { method: "DELETE", path: "/certificates/:id/revoke", desc: "Revoke a certificate" },
+                  { method: "POST", path: "/certificates/:id/revoke", desc: "Revoke a certificate" },
                   { method: "POST", path: "/issuance-jobs", desc: "Start a bulk issuance job" },
                   { method: "GET", path: "/issuance-jobs/:id/progress", desc: "Poll job progress" },
                   { method: "GET", path: "/templates", desc: "List available templates" },
-                  { method: "POST", path: "/imports/upload", desc: "Upload a CSV import" },
+                  { method: "POST", path: "/imports", desc: "Upload a CSV import" },
                 ].map(({ method, path, desc }) => (
                   <div key={path} className="flex items-center gap-3 p-2.5 rounded-lg hover:bg-gray-50 transition-colors">
                     <span className={`text-[10px] font-bold w-12 text-center px-1 py-0.5 rounded shrink-0 ${method === "GET" ? "bg-emerald-100 text-emerald-700" : method === "POST" ? "bg-blue-100 text-blue-700" : "bg-red-100 text-red-700"}`}>{method}</span>

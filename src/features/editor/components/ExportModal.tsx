@@ -6,31 +6,55 @@ import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { useEditorStore } from "../use-editor-store";
 
+import { api } from "@/lib/api";
+import { tokenStorage } from "@/lib/api-client";
+
 interface ExportModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
 export function ExportModal({ isOpen, onClose }: ExportModalProps) {
-  const { recipients, activeRecipientIndex } = useEditorStore();
+  const { templateId, recipients, activeRecipientIndex, saveCanvas } = useEditorStore();
   const currentRecipient = recipients[activeRecipientIndex] || recipients[0];
 
-  const [format, setFormat] = useState<"pdf" | "png">("pdf");
+  const [format, setFormat] = useState<"pdf" | "png">("png");
   const [dpi, setDpi] = useState<"300" | "150">("300");
   const [isExporting, setIsExporting] = useState(false);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
-  const handleExport = () => {
+  const handleExport = async () => {
     setIsExporting(true);
     setDownloadSuccess(false);
+    setExportError(null);
 
-    setTimeout(() => {
-      setIsExporting(false);
-      setDownloadSuccess(true);
+    try {
+      if (!tokenStorage.isDemoMode() && templateId) {
+        await saveCanvas();
+        const res = await api.templates.preview(templateId, {
+          recipient_name: currentRecipient.name,
+          program_name: currentRecipient.course,
+          issue_date: currentRecipient.date,
+        });
+        const url = res?.preview_url;
+        if (!url) throw new Error("Server preview image was not returned.");
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${currentRecipient.name.toLowerCase().replace(/\s+/g, "_")}_preview.png`;
+        a.target = "_blank";
+        a.rel = "noopener";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setDownloadSuccess(true);
+        return;
+      }
 
-      // Trigger dummy download file
-      const fileName = `${currentRecipient.name.toLowerCase().replace(/\s+/g, "_")}_certificate.${format}`;
-      const blob = new Blob(["Sample Certificate Binary Data"], { type: format === "pdf" ? "application/pdf" : "image/png" });
+      const fileName = `${currentRecipient.name.toLowerCase().replace(/\s+/g, "_")}_preview.${format}`;
+      const blob = new Blob([`Preview for ${currentRecipient.name} (${currentRecipient.course})`], {
+        type: format === "pdf" ? "application/pdf" : "image/png",
+      });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -39,7 +63,12 @@ export function ExportModal({ isOpen, onClose }: ExportModalProps) {
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-    }, 1200);
+      setDownloadSuccess(true);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : "Failed to render sample preview.");
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   return (
@@ -131,10 +160,15 @@ export function ExportModal({ isOpen, onClose }: ExportModalProps) {
           </div>
         </div>
 
+        {exportError && (
+          <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-[12px]">
+            {exportError}
+          </div>
+        )}
         {downloadSuccess && (
           <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[12px] flex items-center gap-2">
             <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>Sample successfully generated and downloaded to your computer!</span>
+            <span>Sample preview rendered and downloaded.</span>
           </div>
         )}
 

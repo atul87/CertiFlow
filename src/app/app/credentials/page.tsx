@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api, tokenStorage } from "@/lib/api-client";
+import { formatRelativeTime } from "@/lib/date";
 import type { DigitalCredential, Achievement, IssuerProfile, SigningKey, CredentialStatus } from "@/types";
 
 // ─── Skeleton ─────────────────────────────────────────────────────────────────
@@ -100,12 +101,7 @@ const DEMO_KEYS: SigningKey[] = [
 
 // ─── Credential row ────────────────────────────────────────────────────────────
 function CredentialRow({ cred, onRevoke, onRestore }: { cred: DigitalCredential; onRevoke: (id: string) => void; onRestore: (id: string) => void }) {
-  const relTime = (iso: string) => {
-    const d = (Date.now() - new Date(iso).getTime()) / 1000;
-    if (d < 3600) return `${Math.round(d / 60)}m ago`;
-    if (d < 86400) return `${Math.round(d / 3600)}h ago`;
-    return `${Math.round(d / 86400)}d ago`;
-  };
+  const relTime = formatRelativeTime;
 
   const [copied, setCopied] = useState(false);
   const copyDid = () => {
@@ -131,18 +127,18 @@ function CredentialRow({ cred, onRevoke, onRestore }: { cred: DigitalCredential;
         <span className="text-[11px] text-[var(--color-text-tertiary)]" suppressHydrationWarning>{relTime(cred.issued_at)}</span>
       </div>
       <div className="col-span-2 flex items-center justify-end gap-1">
-        <button onClick={copyDid} title="Copy credential ID" className="p-1.5 rounded-lg text-gray-300 hover:text-indigo-600 hover:bg-indigo-50 transition-colors">
+        <button onClick={copyDid} aria-label="Copy credential ID" title="Copy credential ID" className="p-1.5 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors">
           {copied ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
         </button>
-        <a href={cred.public_url} target="_blank" rel="noopener" className="p-1.5 rounded-lg text-gray-300 hover:text-[var(--color-primary)] hover:bg-[var(--color-primary-subtle)] transition-colors">
+        <a href={cred.public_url} target="_blank" rel="noopener" aria-label="Verify credential publicly" title="Verify credential publicly" className="p-1.5 rounded-lg text-gray-400 hover:text-[var(--color-primary)] hover:bg-[var(--color-primary-subtle)] transition-colors">
           <ExternalLink className="w-3.5 h-3.5" />
         </a>
         {cred.status === "active" || cred.status === "issued" ? (
-          <button onClick={() => onRevoke(cred.id)} className="p-1.5 rounded-lg text-gray-300 hover:text-red-500 hover:bg-red-50 transition-colors">
+          <button onClick={() => onRevoke(cred.id)} aria-label="Revoke credential" title="Revoke credential" className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors">
             <XCircle className="w-3.5 h-3.5" />
           </button>
         ) : cred.status === "revoked" ? (
-          <button onClick={() => onRestore(cred.id)} className="p-1.5 rounded-lg text-gray-300 hover:text-emerald-500 hover:bg-emerald-50 transition-colors">
+          <button onClick={() => onRestore(cred.id)} aria-label="Restore credential" title="Restore credential" className="p-1.5 rounded-lg text-gray-400 hover:text-emerald-500 hover:bg-emerald-50 transition-colors">
             <RotateCcw className="w-3.5 h-3.5" />
           </button>
         ) : null}
@@ -154,11 +150,7 @@ function CredentialRow({ cred, onRevoke, onRestore }: { cred: DigitalCredential;
 // ─── Achievement card ──────────────────────────────────────────────────────────
 function AchievementCard({ ach, onDelete }: { ach: Achievement; onDelete: (id: string) => void }) {
   const [open, setOpen] = useState(false);
-  const relTime = (iso: string) => {
-    const d = (Date.now() - new Date(iso).getTime()) / 1000;
-    if (d < 86400) return `${Math.round(d / 3600)}h ago`;
-    return `${Math.round(d / 86400)}d ago`;
-  };
+  const relTime = formatRelativeTime;
   return (
     <div className="bg-white rounded-2xl border border-[var(--color-border)] shadow-xs p-5 hover:shadow-sm transition-shadow">
       <div className="flex items-start justify-between gap-2 mb-3">
@@ -197,16 +189,66 @@ function AchievementCard({ ach, onDelete }: { ach: Achievement; onDelete: (id: s
 }
 
 // ─── Issuer Profile Panel ─────────────────────────────────────────────────────
-function IssuerPanel({ profile, onRotated, onError }: { profile: IssuerProfile | null; onRotated?: () => void; onError?: (msg: string) => void }) {
+function IssuerPanel({
+  profile,
+  publicKeyPem,
+  onRotated,
+  onUpdated,
+  onError,
+}: {
+  profile: IssuerProfile | null;
+  publicKeyPem?: string;
+  onRotated?: () => void;
+  onUpdated?: () => void;
+  onError?: (msg: string) => void;
+}) {
   const [rotating, setRotating] = useState(false);
   const [rotated, setRotated] = useState(false);
   const [confirmRotate, setConfirmRotate] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [editForm, setEditForm] = useState({
+    name: profile?.display_name || profile?.name || "",
+    description: profile?.description || "",
+    website: profile?.website || "",
+    contact_email: profile?.contact_email || "",
+  });
+
+  useEffect(() => {
+    if (profile) {
+      setEditForm({
+        name: profile.display_name || profile.name || "",
+        description: profile.description || "",
+        website: profile.website || "",
+        contact_email: profile.contact_email || "",
+      });
+    }
+  }, [profile]);
 
   const copy = (val: string, key: string) => {
     navigator.clipboard.writeText(val);
     setCopied(key);
     setTimeout(() => setCopied(null), 1500);
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingProfile(true);
+    try {
+      await api.credentials.updateIssuerProfile({
+        name: editForm.name,
+        description: editForm.description,
+        website: editForm.website,
+        contact_email: editForm.contact_email,
+      });
+      setEditing(false);
+      onUpdated?.();
+    } catch (err) {
+      onError?.(err instanceof Error ? err.message : "Failed to update issuer profile.");
+    } finally {
+      setSavingProfile(false);
+    }
   };
 
   const handleRotate = async () => {
@@ -237,19 +279,50 @@ function IssuerPanel({ profile, onRotated, onError }: { profile: IssuerProfile |
     <div className="space-y-6">
       {/* Profile card */}
       <div className="bg-white rounded-2xl border border-[var(--color-border)] shadow-xs p-6">
-        <div className="flex items-start gap-4 mb-6">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-purple-600 to-indigo-700 flex items-center justify-center shrink-0">
-            <Globe className="w-7 h-7 text-white" />
-          </div>
-          <div>
-            <h3 className="text-[17px] font-bold text-[var(--color-text)]">{profile.display_name || profile.name}</h3>
-            <p className="text-[13px] text-[var(--color-text-secondary)] mt-0.5">{profile.description}</p>
-            <div className="flex items-center gap-3 mt-2 text-[12px] text-[var(--color-text-tertiary)]">
-              {profile.website && <a href={profile.website} target="_blank" className="hover:text-[var(--color-primary)] flex items-center gap-1"><Globe className="w-3 h-3" />{profile.website}</a>}
-              {profile.contact_email && <span>✉ {profile.contact_email}</span>}
+        <div className="flex items-start justify-between gap-4 mb-6">
+          <div className="flex items-start gap-4">
+            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-purple-600 to-indigo-700 flex items-center justify-center shrink-0">
+              <Globe className="w-7 h-7 text-white" />
+            </div>
+            <div>
+              <h3 className="text-[17px] font-bold text-[var(--color-text)]">{profile.display_name || profile.name}</h3>
+              <p className="text-[13px] text-[var(--color-text-secondary)] mt-0.5">{profile.description}</p>
+              <div className="flex items-center gap-3 mt-2 text-[12px] text-[var(--color-text-tertiary)] flex-wrap">
+                {profile.website && <a href={profile.website} target="_blank" rel="noopener" className="hover:text-[var(--color-primary)] flex items-center gap-1"><Globe className="w-3 h-3" />{profile.website}</a>}
+                {profile.contact_email && <span>{profile.contact_email}</span>}
+              </div>
             </div>
           </div>
+          <Button variant="secondary" size="sm" onClick={() => setEditing(e => !e)}>
+            {editing ? "Cancel" : "Edit Profile"}
+          </Button>
         </div>
+
+        {editing && (
+          <form onSubmit={handleSaveProfile} className="mb-6 p-4 rounded-xl bg-gray-50 border border-[var(--color-border)] space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-[var(--color-text-tertiary)] mb-1">Issuer Name</label>
+                <input required value={editForm.name} onChange={e => setEditForm(p => ({ ...p, name: e.target.value }))} className="w-full px-3 py-2 rounded-lg border border-[var(--color-border)] bg-white text-[13px]" />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-[var(--color-text-tertiary)] mb-1">Support Email</label>
+                <input type="email" value={editForm.contact_email} onChange={e => setEditForm(p => ({ ...p, contact_email: e.target.value }))} placeholder="credentials@org.com" className="w-full px-3 py-2 rounded-lg border border-[var(--color-border)] bg-white text-[13px]" />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-[var(--color-text-tertiary)] mb-1">Website</label>
+              <input value={editForm.website} onChange={e => setEditForm(p => ({ ...p, website: e.target.value }))} placeholder="https://example.org" className="w-full px-3 py-2 rounded-lg border border-[var(--color-border)] bg-white text-[13px]" />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-[var(--color-text-tertiary)] mb-1">Description</label>
+              <input value={editForm.description} onChange={e => setEditForm(p => ({ ...p, description: e.target.value }))} className="w-full px-3 py-2 rounded-lg border border-[var(--color-border)] bg-white text-[13px]" />
+            </div>
+            <div className="flex justify-end">
+              <Button type="submit" size="sm" loading={savingProfile}>Save Profile</Button>
+            </div>
+          </form>
+        )}
 
         <div className="space-y-4">
           {/* DID */}
@@ -258,7 +331,7 @@ function IssuerPanel({ profile, onRotated, onError }: { profile: IssuerProfile |
             <div className="flex items-center gap-2 p-3 bg-gray-50 rounded-xl border border-[var(--color-border)]">
               <Fingerprint className="w-4 h-4 text-purple-500 shrink-0" />
               <code className="flex-1 text-[12px] font-mono text-[var(--color-text)] break-all">{profile.did}</code>
-              <button onClick={() => copy(profile.did, "did")} className="p-1.5 text-gray-400 hover:text-purple-600 transition-colors shrink-0">
+              <button onClick={() => copy(profile.did, "did")} aria-label="Copy Issuer DID" className="p-1.5 text-gray-400 hover:text-purple-600 transition-colors shrink-0">
                 {copied === "did" ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
               </button>
             </div>
@@ -266,13 +339,28 @@ function IssuerPanel({ profile, onRotated, onError }: { profile: IssuerProfile |
 
           {/* Public key */}
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-tertiary)] mb-1.5">Active Public Key (JWK)</label>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-tertiary)] mb-1.5">
+              Active Public Key ({profile.public_key_jwk ? "JWK" : "Ed25519 SPKI PEM"})
+            </label>
             <div className="p-3 bg-gray-50 rounded-xl border border-[var(--color-border)] flex items-start gap-2">
               <Key className="w-4 h-4 text-indigo-500 shrink-0 mt-0.5" />
-              <code className="flex-1 text-[11px] font-mono text-[var(--color-text)] break-all leading-relaxed">
-                {JSON.stringify(profile.public_key_jwk, null, 2)}
+              <code className="flex-1 text-[11px] font-mono text-[var(--color-text)] break-all whitespace-pre-wrap leading-relaxed">
+                {profile.public_key_jwk
+                  ? JSON.stringify(profile.public_key_jwk, null, 2)
+                  : publicKeyPem || `Active Key ID: ${profile.active_key_id || "provisioned"}`}
               </code>
-              <button onClick={() => copy(JSON.stringify(profile.public_key_jwk), "jwk")} className="p-1.5 text-gray-400 hover:text-indigo-600 transition-colors shrink-0">
+              <button
+                onClick={() =>
+                  copy(
+                    profile.public_key_jwk
+                      ? JSON.stringify(profile.public_key_jwk)
+                      : publicKeyPem || profile.active_key_id || "",
+                    "jwk"
+                  )
+                }
+                aria-label="Copy active public key"
+                className="p-1.5 text-gray-400 hover:text-indigo-600 transition-colors shrink-0"
+              >
                 {copied === "jwk" ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
               </button>
             </div>
@@ -321,10 +409,7 @@ function IssuerPanel({ profile, onRotated, onError }: { profile: IssuerProfile |
 
 // ─── Keys panel ───────────────────────────────────────────────────────────────
 function KeysPanel({ keys }: { keys: SigningKey[] }) {
-  const relTime = (iso: string) => {
-    const d = (Date.now() - new Date(iso).getTime()) / 1000;
-    return `${Math.round(d / 86400)}d ago`;
-  };
+  const relTime = formatRelativeTime;
   return (
     <div className="bg-white rounded-2xl border border-[var(--color-border)] shadow-xs overflow-hidden">
       <div className="px-5 py-4 border-b border-[var(--color-border)]">
@@ -339,17 +424,14 @@ function KeysPanel({ keys }: { keys: SigningKey[] }) {
             </div>
             <div className="flex-1">
               <div className="flex items-center gap-2">
-                <span className="text-[13px] font-bold text-[var(--color-text)] font-mono">{key.id}</span>
-                {key.status === "active" && (
-                  <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-full">ACTIVE</span>
-                )}
+                <span className="text-[13px] font-bold text-[var(--color-text)] font-mono">{(key as any).key_id || key.id}</span>
               </div>
               <p className="text-[12px] text-[var(--color-text-secondary)] mt-0.5" suppressHydrationWarning>
                 {key.algorithm} · Created {relTime(key.created_at)}
                 {key.archived_at && ` · Archived ${relTime(key.archived_at)}`}
               </p>
             </div>
-            <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border ${key.status === "active" ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-gray-50 text-gray-500 border-gray-200"}`}>
+            <span className={`text-[11px] font-semibold uppercase px-2.5 py-1 rounded-full border ${key.status === "active" ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-gray-50 text-gray-500 border-gray-200"}`}>
               {key.status}
             </span>
           </div>
@@ -442,6 +524,141 @@ function CreateAchievementModal({ onClose, onCreated }: { onClose: () => void; o
   );
 }
 
+function IssueCredentialModal({
+  achievements,
+  onClose,
+  onIssued,
+}: {
+  achievements: Achievement[];
+  onClose: () => void;
+  onIssued: (cred: DigitalCredential) => void;
+}) {
+  const [certificates, setCertificates] = useState<any[]>([]);
+  const [loadingCerts, setLoadingCerts] = useState(true);
+  const [certificateId, setCertificateId] = useState("");
+  const [achievementId, setAchievementId] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (tokenStorage.isDemoMode()) {
+      setCertificates([{ id: "cert-1", certificate_number: "CERT-2026-00001", recipient_name: "Atul Kumar" }]);
+      setCertificateId("cert-1");
+      setLoadingCerts(false);
+      return;
+    }
+    api.certificates
+      .list({ limit: 50, status: "active" })
+      .then((res) => {
+        const items = res?.items || [];
+        setCertificates(items);
+        if (items[0]?.id) setCertificateId(items[0].id);
+      })
+      .catch((err) => {
+        setModalError(err instanceof Error ? err.message : "Failed to load issued certificates.");
+      })
+      .finally(() => setLoadingCerts(false));
+  }, []);
+
+  const handleIssue = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!certificateId) return;
+    setSubmitting(true);
+    setModalError(null);
+    try {
+      const issued = await api.credentials.create({
+        certificate_id: certificateId,
+        achievement_id: achievementId || undefined,
+      });
+      onIssued(issued);
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : "Failed to issue digital credential.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md border border-[var(--color-border)]">
+        <div className="flex items-center justify-between px-6 py-5 border-b border-[var(--color-border)]">
+          <div>
+            <h2 className="text-[17px] font-bold text-[var(--color-text)]">Issue Digital Credential</h2>
+            <p className="text-[12px] text-[var(--color-text-secondary)] mt-0.5">
+              Sign a W3C VC v2.0 / Open Badges 3.0 credential with your active Ed25519 key
+            </p>
+          </div>
+          <button onClick={onClose} aria-label="Close modal" className="text-gray-400 hover:text-gray-700 p-1.5 rounded-lg hover:bg-gray-100 text-[20px] leading-none">
+            ×
+          </button>
+        </div>
+        <form onSubmit={handleIssue} className="px-6 py-5 space-y-4">
+          {modalError && (
+            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-[12px] text-red-700">
+              {modalError}
+            </div>
+          )}
+          <div>
+            <label className="block text-[12px] font-bold text-[var(--color-text)] mb-1.5">
+              Issued Certificate <span className="text-red-500">*</span>
+            </label>
+            {loadingCerts ? (
+              <p className="text-[12px] text-[var(--color-text-secondary)]">Loading certificates…</p>
+            ) : certificates.length === 0 ? (
+              <p className="text-[12px] text-amber-700 bg-amber-50 p-3 rounded-lg border border-amber-200">
+                No active certificates found. Generate a certificate first before issuing a W3C credential.
+              </p>
+            ) : (
+              <select
+                required
+                value={certificateId}
+                onChange={(e) => setCertificateId(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[var(--color-border)] text-[13px] bg-white"
+              >
+                {certificates.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.certificate_number} — {c.recipient_name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+          <div>
+            <label className="block text-[12px] font-bold text-[var(--color-text)] mb-1.5">
+              Achievement Definition (optional)
+            </label>
+            <select
+              value={achievementId}
+              onChange={(e) => setAchievementId(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-lg border border-[var(--color-border)] text-[13px] bg-white"
+            >
+              <option value="">Auto-derive from certificate template</option>
+              {achievements.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex gap-3 pt-1">
+            <button type="button" onClick={onClose} className="flex-1 px-4 py-2 rounded-lg border border-[var(--color-border)] text-[13px] font-semibold text-[var(--color-text-secondary)]">
+              Cancel
+            </button>
+            <Button type="submit" disabled={!certificateId || submitting} loading={submitting} className="flex-1 justify-center">
+              Issue Credential
+            </Button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Main Page
 // ─────────────────────────────────────────────────────────────────────────────
@@ -456,6 +673,7 @@ export default function CredentialsPage() {
   const [signingKeys, setSigningKeys] = useState<SigningKey[]>([]);
   const [search, setSearch] = useState("");
   const [showCreateAch, setShowCreateAch] = useState(false);
+  const [showIssueModal, setShowIssueModal] = useState(false);
   const [revokeTargetId, setRevokeTargetId] = useState<string | null>(null);
   const [revokeReason, setRevokeReason] = useState("");
   const [revoking, setRevoking] = useState(false);
@@ -584,6 +802,11 @@ export default function CredentialsPage() {
           <Button variant="secondary" size="sm" onClick={loadAll} disabled={loading}>
             <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${loading ? "animate-spin" : ""}`} />Refresh
           </Button>
+          {tab === "credentials" && (
+            <Button size="sm" onClick={() => setShowIssueModal(true)}>
+              <Plus className="w-4 h-4 mr-1.5" />Issue Credential
+            </Button>
+          )}
           {tab === "achievements" && (
             <Button size="sm" onClick={() => setShowCreateAch(true)}>
               <Plus className="w-4 h-4 mr-1.5" />New Achievement
@@ -688,8 +911,13 @@ export default function CredentialsPage() {
       {tab === "issuer" && (
         <IssuerPanel
           profile={issuerProfile}
+          publicKeyPem={(signingKeys.find((k: any) => k.status === "active") as any)?.public_key}
           onRotated={() => {
             setStatusMsg("Issuer signing key rotated.");
+            loadAll();
+          }}
+          onUpdated={() => {
+            setStatusMsg("Issuer profile updated.");
             loadAll();
           }}
           onError={setErrorMsg}
@@ -700,6 +928,17 @@ export default function CredentialsPage() {
       {tab === "keys" && <KeysPanel keys={signingKeys} />}
 
       {/* Modals */}
+      {showIssueModal && (
+        <IssueCredentialModal
+          achievements={achievements}
+          onClose={() => setShowIssueModal(false)}
+          onIssued={(cred) => {
+            setShowIssueModal(false);
+            setStatusMsg(`Digital credential issued for ${cred.recipient_name || "recipient"}.`);
+            loadAll();
+          }}
+        />
+      )}
       {showCreateAch && (
         <CreateAchievementModal
           onClose={() => setShowCreateAch(false)}

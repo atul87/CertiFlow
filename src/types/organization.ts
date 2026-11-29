@@ -7,6 +7,8 @@ export interface Organization {
   domain?: string;
   logo_url?: string;
   website?: string;
+  description?: string;
+  contact_email?: string;
   plan: SubscriptionPlan;
   created_at: string;
 }

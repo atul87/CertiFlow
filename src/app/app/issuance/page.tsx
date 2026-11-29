@@ -25,8 +25,22 @@ export default function IssuancePage() {
   const [tab, setTab] = useState<IssuanceFilterTab>("all");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [initialTemplateId, setInitialTemplateId] = useState("");
   const [imports, setImports] = useState<ImportRecord[]>([]);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const tmpl = sp.get("template");
+      if (tmpl) {
+        setInitialTemplateId(tmpl);
+        setIsModalOpen(true);
+      } else if (sp.get("create") === "1") {
+        setIsModalOpen(true);
+      }
+    }
+  }, []);
 
   useEffect(() => {
     if (tokenStorage.isDemoMode()) return;
@@ -228,7 +242,9 @@ export default function IssuancePage() {
       ) : filteredJobs.length === 0 ? (
         <div className="bg-white rounded-2xl border border-[var(--color-border)] p-12 text-center shadow-xs">
           <Layers className="w-10 h-10 text-gray-300 mx-auto mb-3" />
-          <h3 className="text-[15px] font-bold text-[var(--color-text)]">No {tab} jobs found</h3>
+          <h3 className="text-[15px] font-bold text-[var(--color-text)]">
+            {tab === "all" ? "No issuance jobs yet" : `No ${tab} jobs found`}
+          </h3>
           <p className="text-[13px] text-[var(--color-text-secondary)] mt-1 mb-5">
             There are no issuance jobs matching the current filter state.
           </p>
@@ -257,6 +273,7 @@ export default function IssuancePage() {
         onClose={() => setIsModalOpen(false)}
         templates={templates}
         imports={imports}
+        initialTemplateId={initialTemplateId}
         onCreateJob={handleCreateJob}
         loading={createJobMutation.isPending}
       />

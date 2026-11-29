@@ -1,450 +1,325 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { api, tokenStorage } from "@/lib/api-client";
 import {
-  Award,
+  FolderKanban,
   Plus,
   Search,
-  Sliders,
+  RefreshCw,
+  ArrowRight,
   Layers,
+  Award,
   CheckCircle2,
   Clock,
-  ArrowRight,
-  ExternalLink,
-  ChevronRight,
-  Sparkles,
   FileSpreadsheet,
-  Palette,
-  Eye,
-  Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Modal } from "@/components/ui/modal";
+import { api } from "@/lib/api";
+import { tokenStorage } from "@/lib/api-client";
+import { formatRelativeTime } from "@/lib/date";
+import type { Template, IssuanceJob } from "@/types";
 
-export default function ProjectsDirectoryPage() {
+export default function ProjectsPage() {
   const router = useRouter();
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const [jobs, setJobs] = useState<IssuanceJob[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [filter, setFilter] = useState<"all" | "published" | "draft" | "archived">("all");
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<"all" | "completed" | "draft">("all");
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [newProjectName, setNewProjectName] = useState("");
-  const [newProjectDesc, setNewProjectDesc] = useState("");
-  const [selectedTemplate, setSelectedTemplate] = useState("Academic Honors Landscape (A4)");
-  const [includeDemoData, setIncludeDemoData] = useState(true);
-  const [isCreating, setIsCreating] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newDesc, setNewDesc] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [createErr, setCreateErr] = useState<string | null>(null);
 
-  const [projectsList, setProjectsList] = useState<any[]>(() =>
-    tokenStorage.isDemoMode()
-      ? [
-          {
-            id: "proj-ai-2026",
-            name: "AI Workshop 2026",
-            description: "Annual artificial intelligence practical summit certification",
-            count: 500,
-            status: "Ready for Generation",
-            template: "Academic Honors Landscape (A4)",
-            updated: "Just now",
-            verified: 498,
-          },
-          {
-            id: "proj-hack-2026",
-            name: "Global Hackathon 2026",
-            description: "Worldwide student developer hackathon prize winners and attendees",
-            count: 620,
-            status: "Completed",
-            template: "Modern Tech Gradient",
-            updated: "Yesterday",
-            verified: 612,
-          },
-        ]
-      : []
-  );
-
-  useEffect(() => {
-    let isMounted = true;
-    async function loadTemplates() {
-      if (tokenStorage.isDemoMode()) return;
-      try {
-        const res = await api.templates.list();
-        const items = (res as any)?.items || (res as any)?.data || (Array.isArray(res) ? res : []);
-        if (isMounted) {
-          const mapped = items.map((t: any) => ({
-            id: t.id,
-            name: t.name,
-            description: t.description || "Certificate project template",
-            count: t.certificate_count || 0,
-            status: t.current_version_id ? "Active Template" : "Draft",
-            template: "Canvas Vector Layout",
-            updated: t.updated_at ? new Date(t.updated_at).toLocaleDateString() : "Recent",
-            verified: 0,
-          }));
-          setProjectsList(mapped);
-        }
-      } catch {
-        if (isMounted) setProjectsList([]);
-      }
-    }
-    loadTemplates();
-    return () => { isMounted = false; };
-  }, []);
-
-  const handleCreateProject = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newProjectName.trim()) return;
-
-    setIsCreating(true);
-    let createdId = "";
-    try {
-      const created = await api.templates.create({
-        name: newProjectName.trim(),
-        description: newProjectDesc.trim(),
-      });
-      if (created?.id) {
-        createdId = created.id;
-      }
-    } catch {
-      if (tokenStorage.isDemoMode()) {
-        createdId = `proj-${Date.now()}`;
-      }
-    }
-
-    if (!createdId) {
-      setIsCreating(false);
+  const load = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    if (tokenStorage.isDemoMode()) {
+      setTemplates([]);
+      setJobs([]);
+      setLoading(false);
       return;
     }
 
-    const newProj = {
-      id: createdId,
-      name: newProjectName,
-      description: newProjectDesc || "Custom certification project",
-      count: includeDemoData ? 50 : 0,
-      status: "Ready for Generation",
-      template: selectedTemplate,
-      updated: "Just now",
-      verified: 0,
-    };
+    try {
+      const [tRes, jRes] = await Promise.allSettled([
+        api.templates.list({ limit: 50 }),
+        api.issuance.list({ limit: 50 }),
+      ]);
+      if (tRes.status === "fulfilled") {
+        setTemplates((tRes.value as any)?.items || []);
+      } else {
+        setTemplates([]);
+        setErrorMsg("Unable to load projects from the server.");
+      }
+      if (jRes.status === "fulfilled") {
+        setJobs((jRes.value as any)?.items || []);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to load workspace projects.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-    setProjectsList((prev) => [newProj, ...prev]);
-    setIsCreating(false);
-    setIsCreateModalOpen(false);
-    setNewProjectName("");
-    setNewProjectDesc("");
+  useEffect(() => {
+    load();
+  }, [load]);
 
-    // Direct transition to the project's data step
-    router.push(`/app/projects/${createdId}/data`);
+  const counts = {
+    all: templates.length,
+    published: templates.filter((t) => t.status === "published").length,
+    draft: templates.filter((t) => t.status === "draft").length,
+    archived: templates.filter((t) => t.status === "archived").length,
   };
 
-  const filtered = projectsList.filter((p) => {
-    const matchesSearch =
-      p.name.toLowerCase().includes(search.toLowerCase()) ||
-      p.description.toLowerCase().includes(search.toLowerCase());
-    const matchesFilter =
-      filter === "all"
-        ? true
-        : filter === "completed"
-        ? p.status === "Completed"
-        : p.status !== "Completed";
-    return matchesSearch && matchesFilter;
+  const filtered = templates.filter((t) => {
+    if (filter !== "all" && t.status !== filter) return false;
+    if (
+      search &&
+      !t.name.toLowerCase().includes(search.toLowerCase()) &&
+      !(t.description || "").toLowerCase().includes(search.toLowerCase())
+    ) {
+      return false;
+    }
+    return true;
   });
 
+  const handleCreateProject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newName.trim()) return;
+    setCreating(true);
+    setCreateErr(null);
+    try {
+      const created = await api.templates.create({
+        name: newName.trim(),
+        description: newDesc.trim() || undefined,
+        orientation: "landscape",
+      });
+      setShowCreate(false);
+      setNewName("");
+      setNewDesc("");
+      router.push(`/app/projects/${created.id}`);
+    } catch (err) {
+      setCreateErr(err instanceof Error ? err.message : "Failed to create project.");
+    } finally {
+      setCreating(false);
+    }
+  };
+
   return (
-    <div className="min-h-screen bg-[var(--color-background)] flex flex-col">
-      {/* Top Header */}
-      <header className="border-b border-[var(--color-border)] bg-white sticky top-0 z-30">
-        <div className="container-marketing h-16 flex items-center justify-between">
-          <div className="flex items-center gap-6">
-            <Link href="/" className="flex items-center gap-2 group">
-              <div className="w-8 h-8 rounded-lg bg-[var(--color-primary)] text-white flex items-center justify-center font-bold">
-                <Award className="w-4 h-4" />
-              </div>
-              <span className="text-[17px] font-bold text-[var(--color-text)]">
-                CertiFlow
-              </span>
-              <span className="text-[12px] bg-gray-100 text-[var(--color-text-secondary)] px-2 py-0.5 rounded font-mono">
-                Studio
-              </span>
-            </Link>
-
-            <nav className="hidden md:flex items-center gap-1 text-[14px]">
-              <Link href="/app" className="px-3 py-1.5 font-semibold text-[var(--color-primary)] bg-[var(--color-primary-subtle)] rounded-md">
-                Projects
-              </Link>
-              <Link href="/app/certificates" className="px-3 py-1.5 text-[var(--color-text-secondary)] hover:text-[var(--color-text)] rounded-md transition-colors">
-                Certificates Vault
-              </Link>
-              <Link href="/templates" className="px-3 py-1.5 text-[var(--color-text-secondary)] hover:text-[var(--color-text)] rounded-md transition-colors">
-                Templates
-              </Link>
-              <Link href="/verify" className="px-3 py-1.5 text-[var(--color-text-secondary)] hover:text-[var(--color-text)] rounded-md transition-colors">
-                Public Ledger
-              </Link>
-              <Link href="/app/settings" className="px-3 py-1.5 text-[var(--color-text-secondary)] hover:text-[var(--color-text)] rounded-md transition-colors">
-                Settings
-              </Link>
-            </nav>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <Button size="sm" onClick={() => setIsCreateModalOpen(true)}>
-              <Plus className="w-4 h-4 mr-1" />
-              New Project
-            </Button>
-            <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 font-bold flex items-center justify-center text-[13px] border border-indigo-200">
-              CF
-            </div>
-          </div>
+    <div className="p-6 lg:p-8 space-y-6 max-w-screen-2xl mx-auto">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-[24px] font-bold text-[var(--color-text)] tracking-tight">
+            Projects
+          </h1>
+          <p className="text-[14px] text-[var(--color-text-secondary)] mt-0.5">
+            End-to-end certificate issuance pipelines linking template design, recipient imports, and batch runs
+          </p>
         </div>
-      </header>
-
-      {/* Main Content */}
-      <main className="container-marketing py-10 flex-1 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-[28px] font-bold text-[var(--color-text)] tracking-tight">
-              All Certification Projects
-            </h1>
-            <p className="text-[14px] text-[var(--color-text-secondary)] mt-1">
-              Follow our 5-step pipeline: Data ➔ Mapping ➔ Studio ➔ Preview ➔ Batch Issuance.
-            </p>
-          </div>
-
-          <Button onClick={() => setIsCreateModalOpen(true)}>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={load} disabled={loading}>
+            <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${loading ? "animate-spin" : ""}`} />
+            Refresh
+          </Button>
+          <Button size="sm" onClick={() => setShowCreate(true)}>
             <Plus className="w-4 h-4 mr-1.5" />
-            Create Certificate Batch
+            New Project
           </Button>
         </div>
+      </div>
 
-        {/* Search & Filter Toolbar */}
-        <div className="bg-white rounded-2xl border border-[var(--color-border)] p-4 shadow-2xs flex flex-col md:flex-row items-center justify-between gap-4">
-          <div className="relative w-full md:w-96">
-            <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Search projects by name or description..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 text-[13px] bg-[var(--color-background)] border border-[var(--color-border)] rounded-xl focus:outline-none focus:border-[var(--color-primary)]"
-            />
-          </div>
+      {errorMsg && (
+        <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-[13px] text-red-700 flex items-center justify-between">
+          <span>{errorMsg}</span>
+          <button onClick={load} className="text-[12px] font-semibold hover:underline">Retry</button>
+        </div>
+      )}
 
-          <div className="flex items-center gap-2">
-            <div className="flex bg-gray-100 p-0.5 rounded-lg text-[12px]">
-              <button
-                onClick={() => setFilter("all")}
-                className={`px-3 py-1.5 rounded-md font-medium transition-colors cursor-pointer ${
-                  filter === "all" ? "bg-white text-black shadow-2xs font-semibold" : "text-gray-600"
-                }`}
-              >
-                All ({projectsList.length})
-              </button>
-              <button
-                onClick={() => setFilter("completed")}
-                className={`px-3 py-1.5 rounded-md font-medium transition-colors cursor-pointer ${
-                  filter === "completed" ? "bg-white text-emerald-700 shadow-2xs font-semibold" : "text-gray-600"
-                }`}
-              >
-                Completed
-              </button>
-              <button
-                onClick={() => setFilter("draft")}
-                className={`px-3 py-1.5 rounded-md font-medium transition-colors cursor-pointer ${
-                  filter === "draft" ? "bg-white text-amber-700 shadow-2xs font-semibold" : "text-gray-600"
-                }`}
-              >
-                In Progress
-              </button>
-            </div>
-          </div>
+      {/* Filter Tabs + Search */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-1 bg-gray-100/80 p-1 rounded-xl w-fit flex-wrap">
+          {(["all", "published", "draft", "archived"] as const).map((tab) => (
+            <button
+              key={tab}
+              onClick={() => setFilter(tab)}
+              className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold capitalize transition-all flex items-center gap-1.5 ${
+                filter === tab
+                  ? "bg-white text-[var(--color-text)] shadow-xs"
+                  : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+              }`}
+            >
+              <span>{tab}</span>
+              <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${filter === tab ? "bg-[var(--color-primary)] text-white" : "bg-gray-200 text-gray-600"}`}>
+                {counts[tab]}
+              </span>
+            </button>
+          ))}
         </div>
 
-        {/* Projects Cards Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filtered.map((proj) => (
-            <div
-              key={proj.id}
-              className="bg-white rounded-2xl border border-[var(--color-border)] p-6 shadow-2xs hover:border-[var(--color-border-hover)] hover:shadow-md transition-all flex flex-col justify-between space-y-5"
-            >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <Badge
-                    variant={proj.status === "Completed" ? "success" : proj.status === "Ready for Generation" ? "primary" : "warning"}
-                    className="text-[11px]"
-                  >
-                    {proj.status}
-                  </Badge>
-                  <span className="text-[11px] font-mono text-gray-400">{proj.updated}</span>
-                </div>
+        <div className="relative max-w-xs w-full">
+          <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search projects…"
+            className="w-full pl-9 pr-3 py-2 rounded-xl border border-[var(--color-border)] bg-white text-[13px] focus:outline-none focus:border-[var(--color-primary)]"
+          />
+        </div>
+      </div>
 
-                <div>
-                  <h3 className="text-[18px] font-bold text-gray-900">{proj.name}</h3>
-                  <p className="text-[13px] text-gray-500 mt-1 line-clamp-2 leading-relaxed">
-                    {proj.description}
-                  </p>
-                </div>
-
-                {/* 5-Step Pipeline Shortcuts */}
-                <div className="pt-2">
-                  <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block mb-1.5">
-                    Pipeline Steps:
-                  </span>
-                  <div className="flex items-center justify-between text-[11px] bg-gray-50 p-1.5 rounded-xl border border-gray-100">
-                    <Link
-                      href={`/app/projects/${proj.id}/data`}
-                      className="px-2 py-1 rounded hover:bg-white text-gray-700 hover:text-indigo-600 font-medium transition-colors"
-                      title="Step 1: Recipient Data"
+      {/* Grid */}
+      {loading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="h-48 rounded-2xl border border-[var(--color-border)] bg-white animate-pulse p-5" />
+          ))}
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-[var(--color-border)] p-12 text-center space-y-3">
+          <FolderKanban className="w-9 h-9 text-gray-300 mx-auto" />
+          <h3 className="text-[16px] font-bold text-[var(--color-text)]">
+            {search || filter !== "all" ? "No matching projects" : "No projects yet"}
+          </h3>
+          <p className="text-[13px] text-[var(--color-text-secondary)] max-w-md mx-auto">
+            Create a project to design a certificate template, import recipients, map variables, and issue certificates in batches.
+          </p>
+          <Button onClick={() => setShowCreate(true)}>
+            <Plus className="w-4 h-4 mr-1.5" />
+            Create Project
+          </Button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {filtered.map((tmpl) => {
+            const projectJobs = jobs.filter((j) => j.template_id === tmpl.id);
+            const totalIssued = projectJobs.reduce((sum, j) => sum + (j.completed || 0), 0);
+            const isPublished = tmpl.status === "published";
+            return (
+              <div
+                key={tmpl.id}
+                className="bg-white rounded-2xl border border-[var(--color-border)] shadow-xs hover:shadow-md transition-all p-5 flex flex-col justify-between gap-4"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                      <Award className="w-4 h-4" />
+                    </div>
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full border inline-flex items-center gap-1 capitalize ${
+                        isPublished
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                          : tmpl.status === "archived"
+                          ? "bg-amber-50 text-amber-700 border-amber-200"
+                          : "bg-gray-100 text-gray-700 border-gray-200"
+                      }`}
                     >
-                      1. Data
-                    </Link>
-                    <span className="text-gray-300">›</span>
-                    <Link
-                      href={`/app/projects/${proj.id}/mapping`}
-                      className="px-2 py-1 rounded hover:bg-white text-gray-700 hover:text-indigo-600 font-medium transition-colors"
-                      title="Step 2: Field Mapping"
-                    >
-                      2. Map
-                    </Link>
-                    <span className="text-gray-300">›</span>
-                    <Link
-                      href={`/app/projects/${proj.id}/editor`}
-                      className="px-2 py-1 rounded hover:bg-white text-gray-700 hover:text-indigo-600 font-medium transition-colors"
-                      title="Step 3: Canvas Studio"
-                    >
-                      3. Studio
-                    </Link>
-                    <span className="text-gray-300">›</span>
-                    <Link
-                      href={`/app/projects/${proj.id}/preview`}
-                      className="px-2 py-1 rounded hover:bg-white text-gray-700 hover:text-indigo-600 font-medium transition-colors"
-                      title="Step 4: Live Preview"
-                    >
-                      4. Preview
-                    </Link>
-                    <span className="text-gray-300">›</span>
-                    <Link
-                      href={`/app/projects/${proj.id}/generate`}
-                      className="px-2 py-1 rounded hover:bg-white text-indigo-700 font-bold transition-colors"
-                      title="Step 5: Batch Generation"
-                    >
-                      5. Issue
-                    </Link>
+                      {isPublished ? <CheckCircle2 className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
+                      {tmpl.status}
+                    </span>
                   </div>
-                </div>
-              </div>
 
-              <div className="space-y-4 pt-2 border-t border-[var(--color-border)]">
-                <div className="grid grid-cols-2 gap-2 text-[12px]">
-                  <div>
-                    <span className="text-gray-400 block text-[10px] uppercase font-bold">Recipients</span>
-                    <span className="font-bold text-gray-800">{proj.count} rows</span>
+                  <Link href={`/app/projects/${tmpl.id}`} className="block group">
+                    <h2 className="text-[15px] font-bold text-[var(--color-text)] group-hover:text-[var(--color-primary)] transition-colors truncate">
+                      {tmpl.name}
+                    </h2>
+                    <p className="text-[12px] text-[var(--color-text-secondary)] line-clamp-2 mt-0.5">
+                      {tmpl.description || "Certificate pipeline with visual layout and CSV variable mapping."}
+                    </p>
+                  </Link>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 pt-3 border-t border-[var(--color-border)] text-[11px] text-[var(--color-text-tertiary)]">
+                  <div className="flex items-center gap-1">
+                    <Layers className="w-3.5 h-3.5 text-gray-400" />
+                    <span>{tmpl.variable_tags?.length || 0} fields</span>
                   </div>
-                  <div>
-                    <span className="text-gray-400 block text-[10px] uppercase font-bold">Verified</span>
-                    <span className="font-bold text-emerald-600">{proj.verified} credentials</span>
+                  <div className="flex items-center gap-1">
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-gray-400" />
+                    <span>{totalIssued} issued</span>
+                  </div>
+                  <div className="text-right" suppressHydrationWarning>
+                    {formatRelativeTime(tmpl.updated_at)}
                   </div>
                 </div>
 
                 <div className="flex gap-2">
-                  <Button size="sm" variant="secondary" className="flex-1 justify-center" asChild>
-                    <Link href={`/app/projects/${proj.id}/editor`}>
-                      <Palette className="w-3.5 h-3.5 mr-1 text-indigo-600" />
-                      Studio
-                    </Link>
+                  <Button variant="outline" size="sm" className="flex-1 justify-center" asChild>
+                    <Link href={`/app/projects/${tmpl.id}/editor`}>Open Designer</Link>
                   </Button>
-                  <Button size="sm" className="flex-1 justify-center" asChild>
-                    <Link href={`/app/projects/${proj.id}/data`}>
-                      <span>Start Pipeline</span>
-                      <ArrowRight className="w-3.5 h-3.5 ml-1" />
+                  <Button size="sm" className="flex-1 justify-center gap-1" asChild>
+                    <Link href={`/app/projects/${tmpl.id}`}>
+                      Pipeline <ArrowRight className="w-3.5 h-3.5" />
                     </Link>
                   </Button>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
-      </main>
+      )}
 
-      {/* CREATE NEW PROJECT MODAL */}
-      <Modal
-        isOpen={isCreateModalOpen}
-        onClose={() => setIsCreateModalOpen(false)}
-        title="Create New Certification Project"
-        description="Set up your project with a pre-configured template and recipient dataset."
-        size="md"
-      >
-        <form onSubmit={handleCreateProject} className="space-y-4 py-2">
-          <div>
-            <label className="block text-[12px] font-semibold text-gray-700 mb-1">
-              Project Name *
-            </label>
-            <input
-              required
-              type="text"
-              placeholder="e.g. Winter 2026 AI Certification Summit"
-              value={newProjectName}
-              onChange={(e) => setNewProjectName(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-[var(--color-border)] text-[13px] bg-[var(--color-background)] focus:outline-none focus:border-[var(--color-primary)]"
-            />
+      {showCreate && (
+        <div
+          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowCreate(false);
+          }}
+        >
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md border border-[var(--color-border)] p-6 space-y-4">
+            <h2 className="text-[17px] font-bold text-[var(--color-text)]">Create New Project</h2>
+            {createErr && (
+              <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-[12px] text-red-700">
+                {createErr}
+              </div>
+            )}
+            <form onSubmit={handleCreateProject} className="space-y-4">
+              <div>
+                <label className="block text-[12px] font-bold text-[var(--color-text)] mb-1">
+                  Project / Program Name <span className="text-red-500">*</span>
+                </label>
+                <input
+                  required
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="e.g. Cloud Engineering Cohort 2026"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[var(--color-border)] text-[14px] focus:outline-none focus:border-[var(--color-primary)]"
+                />
+              </div>
+              <div>
+                <label className="block text-[12px] font-bold text-[var(--color-text)] mb-1">
+                  Description (optional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={newDesc}
+                  onChange={(e) => setNewDesc(e.target.value)}
+                  placeholder="Completion certificate for graduates"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[var(--color-border)] text-[13px] focus:outline-none focus:border-[var(--color-primary)] resize-none"
+                />
+              </div>
+              <div className="flex gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowCreate(false)}
+                  className="flex-1 px-4 py-2 rounded-lg border border-[var(--color-border)] text-[13px] font-semibold text-[var(--color-text-secondary)]"
+                >
+                  Cancel
+                </button>
+                <Button type="submit" loading={creating} className="flex-1 justify-center">
+                  Create Project
+                </Button>
+              </div>
+            </form>
           </div>
-
-          <div>
-            <label className="block text-[12px] font-semibold text-gray-700 mb-1">
-              Select Starting Template
-            </label>
-            <select
-              value={selectedTemplate}
-              onChange={(e) => setSelectedTemplate(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-[var(--color-border)] text-[13px] bg-[var(--color-background)] focus:outline-none focus:border-[var(--color-primary)] cursor-pointer"
-            >
-              <option value="Academic Honors Landscape (A4)">Academic Honors Landscape (A4)</option>
-              <option value="Modern Tech Gradient">Modern Tech Gradient</option>
-              <option value="Prestige Roman Honors">Prestige Roman Honors</option>
-              <option value="Executive Minimalist">Executive Minimalist</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[12px] font-semibold text-gray-700 mb-1">
-              Description (Optional)
-            </label>
-            <textarea
-              rows={2}
-              placeholder="Cohort notes, program curriculum, or credential requirements..."
-              value={newProjectDesc}
-              onChange={(e) => setNewProjectDesc(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-[var(--color-border)] text-[13px] bg-[var(--color-background)] focus:outline-none focus:border-[var(--color-primary)]"
-            />
-          </div>
-
-          <div className="p-3 rounded-xl bg-indigo-50/80 border border-indigo-100 flex items-center justify-between">
-            <div className="space-y-0.5">
-              <span className="text-[12px] font-bold text-indigo-900 block">
-                Pre-populate Sample Recipient Dataset
-              </span>
-              <span className="text-[11px] text-indigo-700">
-                Loads 50 verified attendees so you can test the full pipeline right away.
-              </span>
-            </div>
-            <input
-              type="checkbox"
-              checked={includeDemoData}
-              onChange={(e) => setIncludeDemoData(e.target.checked)}
-              className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2 border-t border-[var(--color-border)]">
-            <Button variant="secondary" onClick={() => setIsCreateModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={isCreating || !newProjectName.trim()}>
-              {isCreating ? "Creating..." : "Create & Launch Pipeline →"}
-            </Button>
-          </div>
-        </form>
-      </Modal>
+        </div>
+      )}
     </div>
   );
 }

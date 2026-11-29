@@ -49,7 +49,13 @@ export const authApi = {
 
   me: () => apiRequest<{ user: User; organization: any; role: string }>("/api/v1/auth/me"),
 
-  updateProfile: (payload: { name: string }) =>
+  updateProfile: (payload: {
+    name?: string;
+    phone?: string;
+    location?: string;
+    bio?: string;
+    avatar_url?: string;
+  }) =>
     apiRequest<User>("/api/v1/auth/me", {
       method: "PATCH",
       body: JSON.stringify(payload),

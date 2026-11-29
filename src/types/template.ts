@@ -22,9 +22,18 @@ export interface TemplateVersion {
   id: string;
   template_id: string;
   version: number;
-  canvas_json: any;
-  published: boolean;
+  status?: "draft" | "published" | "archived";
+  design_type?: string;
+  width?: number;
+  height?: number;
+  orientation?: "landscape" | "portrait";
+  background_asset_id?: string | null;
+  elements?: any[];
+  fields?: any[];
+  canvas_json?: any;
+  published?: boolean;
   created_at: string;
+  updated_at?: string;
 }
 
 export interface TemplateElement {

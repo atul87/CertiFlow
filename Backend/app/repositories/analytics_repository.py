@@ -479,7 +479,11 @@ class AnalyticsRepository:
                 "recipient_name": (cert.get("recipient") or {}).get("name", "Unknown") if cert else "Unknown",
                 "status": cert.get("status", "unknown") if cert else "unknown",
                 "verification_count": t["verification_count"],
-                "last_verified": t["last_verified"],
+                "last_verified": (
+                    t["last_verified"].replace(tzinfo=timezone.utc)
+                    if isinstance(t.get("last_verified"), datetime) and t["last_verified"].tzinfo is None
+                    else t.get("last_verified")
+                ),
             })
 
         return {
@@ -613,22 +617,49 @@ class AnalyticsRepository:
         # Storage calculation
         storage_info = await cls.get_storage_metrics(org_id)
 
+        # Resolve org plan limits dynamically
+        cert_limit = 100
+        storage_limit_mb = 512.0
+        sub = await db["subscriptions"].find_one({"organization_id": org_id}) or await db["subscriptions"].find_one({"organization_id": oid})
+        plan_id = (sub or {}).get("plan_id")
+        if not plan_id:
+            org_doc = await db["organizations"].find_one({"_id": oid})
+            plan_id = (org_doc or {}).get("plan", "free")
+        plan_doc = await db["plans"].find_one({"id": plan_id}) or await db["plans"].find_one({"name": plan_id})
+        if plan_doc and isinstance(plan_doc.get("limits"), dict):
+            limits = plan_doc["limits"]
+            if "certificates_per_month" in limits:
+                cert_limit = limits["certificates_per_month"]
+            elif "certificates" in limits:
+                cert_limit = limits["certificates"]
+            if "storage_mb" in limits:
+                storage_limit_mb = float(limits["storage_mb"])
+        elif str(plan_id).lower() == "starter":
+            cert_limit = 1000
+            storage_limit_mb = 5120.0
+        elif str(plan_id).lower() in ("pro", "growth"):
+            cert_limit = 5000
+            storage_limit_mb = 51200.0
+        elif str(plan_id).lower() == "enterprise":
+            cert_limit = -1
+            storage_limit_mb = -1.0
+
         return {
             "month": month_str,
             "certificates_issued": certs,
-            "certificates_limit": 10000,
+            "certificates_limit": cert_limit,
             "emails_sent": emails,
-            "emails_limit": 10000,
+            "emails_limit": cert_limit if cert_limit > 0 else -1,
             "verification_requests": verifs,
             "storage_used_bytes": storage_info["total_bytes"],
             "storage_used_mb": storage_info["total_mb"],
-            "storage_limit_mb": 10240.0,
+            "storage_limit_mb": storage_limit_mb,
             "storage_breakdown": storage_info["breakdown_mb"],
         }
 
     @classmethod
     async def get_storage_metrics(cls, org_id: str) -> Dict[str, Any]:
-        """Calculates storage footprint in MB for the organization."""
+        """Calculates storage footprint in MB for the organization from disk and DB metadata."""
         base_dir = settings.STORAGE_DIR
         org_cert_dir = os.path.join(base_dir, "certificates", org_id)
         org_asset_dir = os.path.join(base_dir, "assets", org_id)
@@ -648,15 +679,60 @@ class AnalyticsRepository:
         certs_b = _dir_size(org_cert_dir)
         assets_b = _dir_size(org_asset_dir)
         reports_b = _dir_size(org_report_dir)
+
+        try:
+            oid = ObjectId(org_id)
+            db = DatabaseManager.get_db()
+            cert_size_res = await db["certificates"].aggregate([
+                {"$match": {"organization_id": oid}},
+                {
+                    "$group": {
+                        "_id": None,
+                        "total": {
+                            "$sum": {
+                                "$add": [
+                                    {"$ifNull": ["$file.pdf_size", 0]},
+                                    {"$ifNull": ["$file.preview_size", 0]},
+                                ]
+                            }
+                        },
+                    }
+                },
+            ]).to_list(length=1)
+            db_certs_b = int(cert_size_res[0]["total"]) if cert_size_res else 0
+            certs_b = max(certs_b, db_certs_b)
+
+            asset_size_res = await db["assets"].aggregate([
+                {"$match": {"organization_id": oid}},
+                {
+                    "$group": {
+                        "_id": None,
+                        "total": {
+                            "$sum": {"$ifNull": ["$size_bytes", {"$ifNull": ["$file_size", 0]}]}
+                        },
+                    }
+                },
+            ]).to_list(length=1)
+            db_assets_b = int(asset_size_res[0]["total"]) if asset_size_res else 0
+            assets_b = max(assets_b, db_assets_b)
+        except Exception:
+            pass
+
         total_b = certs_b + assets_b + reports_b
+
+        def _to_mb(b: int) -> float:
+            if b <= 0:
+                return 0.0
+            val = round(b / (1024 * 1024), 2)
+            return val if val > 0 else 0.01
 
         return {
             "total_bytes": total_b,
-            "total_mb": round(total_b / (1024 * 1024), 2),
+            "total_mb": _to_mb(total_b),
             "breakdown_mb": {
-                "certificates_mb": round(certs_b / (1024 * 1024), 2),
-                "assets_mb": round(assets_b / (1024 * 1024), 2),
-                "reports_mb": round(reports_b / (1024 * 1024), 2),
+                "certificates_mb": _to_mb(certs_b),
+                "assets_mb": _to_mb(assets_b),
+                "reports_mb": _to_mb(reports_b),
             }
         }
 
@@ -740,6 +816,11 @@ class AnalyticsRepository:
         issuance_jobs = await db["issuance_jobs"].find({"organization_id": oid}).sort("created_at", -1).limit(limit).to_list(length=limit)
         email_jobs = await db["email_jobs"].find({"organization_id": oid}).sort("created_at", -1).limit(limit).to_list(length=limit)
 
+        def _utc_dt(dt: Any) -> Any:
+            if isinstance(dt, datetime) and dt.tzinfo is None:
+                return dt.replace(tzinfo=timezone.utc)
+            return dt
+
         merged = []
         for ij in issuance_jobs:
             merged.append({
@@ -748,7 +829,7 @@ class AnalyticsRepository:
                 "status": ij.get("status", "unknown"),
                 "total": ij.get("total", 0),
                 "processed": ij.get("completed", 0) + ij.get("failed", 0),
-                "created_at": ij.get("created_at"),
+                "created_at": _utc_dt(ij.get("created_at")),
             })
         for ej in email_jobs:
             total = ej.get("total", 0)
@@ -759,7 +840,7 @@ class AnalyticsRepository:
                 "status": ej.get("status", "unknown"),
                 "total": total,
                 "processed": processed,
-                "created_at": ej.get("created_at"),
+                "created_at": _utc_dt(ej.get("created_at")),
             })
 
         merged.sort(key=lambda x: x["created_at"] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)

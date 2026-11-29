@@ -63,8 +63,8 @@ test.describe("E2E: CertiFlow Production Master Journey", () => {
     await page.fill('input[placeholder*="ML Workshop"]', templateName);
     await page.getByRole("button", { name: /Create & Open Editor/i }).click();
 
-    await expect(page).toHaveURL(/\/app\/projects\/.*\/editor/, { timeout: 15000 });
-    await expect(page.getByText("A4 300 DPI")).toBeVisible();
+    await expect(page).toHaveURL(/\/app\/(templates|projects)\/.*\/editor/, { timeout: 15000 });
+    await expect(page.getByText(/A4 .*300 DPI/i)).toBeVisible();
 
     await page.goto("/app/templates");
     await page.waitForLoadState("networkidle");

@@ -1,7 +1,7 @@
 from __future__ import annotations
 import io
 from typing import Dict, Any, Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from fastapi import (
     APIRouter,
     Request,
@@ -115,3 +115,45 @@ async def public_download_certificate(
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+class ContactInquiryRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=120)
+    email: str = Field(..., min_length=5, max_length=255)
+    organization: Optional[str] = Field(None, max_length=150)
+    subject: str = Field(..., min_length=2, max_length=180)
+    message: str = Field(..., min_length=5, max_length=4000)
+
+
+@router.post(
+    "/contact",
+    summary="Submit a public contact or enterprise sales inquiry",
+)
+async def submit_contact_inquiry(
+    data: ContactInquiryRequest,
+    request: Request,
+):
+    from datetime import datetime, timezone
+    from app.core.database import DatabaseManager
+
+    clean_email = data.email.strip().lower()
+    if "@" not in clean_email or "." not in clean_email.split("@")[-1]:
+        raise ValidationError(message="Please enter a valid email address", code="INVALID_EMAIL")
+
+    doc = {
+        "name": data.name.strip(),
+        "email": clean_email,
+        "organization": data.organization.strip() if data.organization else None,
+        "subject": data.subject.strip(),
+        "message": data.message.strip(),
+        "ip_hash": None,
+        "user_agent": get_client_user_agent(request),
+        "status": "received",
+        "created_at": datetime.now(timezone.utc),
+    }
+    res = await DatabaseManager.get_collection("contact_inquiries").insert_one(doc)
+    return APIResponse.created({
+        "submitted": True,
+        "inquiry_id": str(res.inserted_id),
+        "message": "Your message has been received. Our team will respond within 1 business day.",
+    })

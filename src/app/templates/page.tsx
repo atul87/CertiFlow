@@ -215,7 +215,7 @@ export default function TemplatesPage() {
                     </span>
 
                     <Button size="sm" asChild>
-                      <Link href="/app/projects/proj-ai-2026/editor">
+                      <Link href="/app/templates?create=1">
                         Use Template
                         <ArrowRight className="w-3 h-3 ml-1" />
                       </Link>
@@ -263,7 +263,7 @@ export default function TemplatesPage() {
                 Back
               </Button>
               <Button asChild>
-                <Link href="/app/projects/proj-ai-2026/editor">
+                <Link href="/app/templates?create=1">
                   Open in Canvas Editor
                   <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
                 </Link>

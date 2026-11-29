@@ -28,6 +28,9 @@ class WebhookEndpointResponse(BaseModel):
     secret: Optional[str] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
+    last_triggered_at: Optional[datetime] = None
+    delivery_count: int = 0
+    success_rate: float = 100.0
 
 
 class WebhookEndpointListResponse(BaseModel):

@@ -60,19 +60,22 @@ export function UsageOverview({ usage, isLoading }: UsageOverviewProps) {
       ) : (
         <div className="space-y-3.5">
           {meters.map((m) => {
-            const pct = Math.min(100, Math.round((m.used / Math.max(m.limit, 1)) * 100));
+            const isUnlimited = m.limit < 0;
+            const pct = isUnlimited ? 0 : Math.min(100, Math.round((m.used / Math.max(m.limit, 1)) * 100));
             return (
               <div key={m.id} className="space-y-1.5">
-                <div className="flex items-center justify-between text-[12px]">
-                  <span className="font-medium text-[var(--color-text)]">{m.label}</span>
-                  <span className="text-[var(--color-text-secondary)]">
-                    {m.used.toLocaleString()} / {m.limit.toLocaleString()} {m.unit} ({pct}%)
+                <div className="flex items-center justify-between text-[12px] gap-2">
+                  <span className="font-medium text-[var(--color-text)] truncate">{m.label}</span>
+                  <span className="text-[var(--color-text-secondary)] shrink-0">
+                    {isUnlimited
+                      ? `${m.used.toLocaleString()} / Unlimited`
+                      : `${m.used.toLocaleString()} / ${m.limit.toLocaleString()} ${m.unit} (${pct}%)`}
                   </span>
                 </div>
-                <div className="w-full h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
                   <div
-                    className={`h-full rounded-full ${m.color || "bg-indigo-600"}`}
-                    style={{ width: `${pct}%` }}
+                    className={`h-full rounded-full transition-all ${m.color || "bg-indigo-600"}`}
+                    style={{ width: `${isUnlimited ? 100 : pct}%`, opacity: isUnlimited ? 0.25 : 1 }}
                   />
                 </div>
               </div>
