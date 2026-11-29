@@ -8,6 +8,7 @@ from app.core.exceptions import NotFoundError
 from app.repositories.certificate_repository import CertificateRepository
 from app.repositories.email_delivery_repository import EmailDeliveryRepository
 from app.repositories.email_event_repository import EmailEventRepository
+from app.repositories.user_repository import _attach_utc
 
 
 class CertificateTimelineService:
@@ -144,7 +145,9 @@ class CertificateTimelineService:
         except Exception:
             pass
 
-        # Sort all events chronologically (newest first or oldest first; let's do oldest first for standard timeline)
+        # Normalize all event timestamps to UTC-aware before chronological sorting
+        for ev in events:
+            ev["timestamp"] = _attach_utc(ev.get("timestamp"))
         events.sort(key=lambda x: x["timestamp"] or datetime.min.replace(tzinfo=timezone.utc))
 
         return {

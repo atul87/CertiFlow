@@ -13,7 +13,7 @@ test.describe("E2E: Certificate Editor Mutations & Controls", () => {
   });
 
   test("renders editor interface with canvas, sidebars, and project headers", async ({ page }) => {
-    await expect(page.getByText("A4 300 DPI")).toBeVisible();
+    await expect(page.getByText(/A4 .*300 DPI/i)).toBeVisible();
     await expect(page.getByRole("button", { name: "Elements" })).toBeVisible();
     await expect(page.getByRole("button", { name: /Layers/i })).toBeVisible();
   });

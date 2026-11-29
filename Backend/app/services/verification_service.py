@@ -9,6 +9,7 @@ from app.core.exceptions import NotFoundError, ValidationError, ForbiddenError, 
 from app.repositories.certificate_repository import CertificateRepository
 from app.repositories.organization_repository import OrganizationRepository
 from app.repositories.audit_log_repository import AuditLogRepository
+from app.repositories.user_repository import _attach_utc
 from app.repositories.verification_event_repository import VerificationEventRepository
 from app.services.storage_service import StorageService
 from app.services.rate_limiter import RateLimiter
@@ -539,8 +540,12 @@ class VerificationService:
                 timestamp=doc["restored_at"],
             ))
 
+        # Normalize timestamps to UTC-aware before sorting
+        for ev in events:
+            ev.timestamp = _attach_utc(ev.timestamp)
+
         # Sort chronological
-        events.sort(key=lambda e: e.timestamp)
+        events.sort(key=lambda e: e.timestamp or datetime.min.replace(tzinfo=timezone.utc))
 
         return CertificateTimelineResponse(
             certificate_id=cert_id,

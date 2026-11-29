@@ -3,6 +3,7 @@ import secrets
 from datetime import datetime, timezone
 from typing import Optional, Dict, Any, List
 from bson import ObjectId
+from pymongo.errors import DuplicateKeyError
 from app.core.database import DatabaseManager
 from app.core.config import settings
 
@@ -66,7 +67,13 @@ class IssuerRepository:
             "created_at": now,
             "updated_at": now
         }
-        res = await cls._collection().insert_one(doc)
+        try:
+            res = await cls._collection().insert_one(doc)
+        except DuplicateKeyError:
+            existing = await cls.get_by_org_id(organization_id)
+            if existing:
+                return existing
+            raise
         doc["id"] = str(res.inserted_id)
         if "_id" in doc:
             del doc["_id"]

@@ -27,6 +27,14 @@ const VAR_TO_BACKEND: Record<string, string> = {
   CERTIFICATE_ID: "{{certificate_id}}",
 };
 
+const VAR_DISPLAY_NAMES: Record<string, string> = {
+  NAME: "Recipient Name",
+  COURSE: "Course Title",
+  DATE: "Issue Date",
+  SCORE: "Score / Grade",
+  CERTIFICATE_ID: "Certificate ID",
+};
+
 function detectVariableKey(content: string): string | undefined {
   const trimmed = content.trim();
   if (trimmed === "{{recipient_name}}" || trimmed === "{{NAME}}") return "NAME";
@@ -79,7 +87,7 @@ export function backendElementsToLayers(
     return {
       id: el.id || `layer-${index + 1}`,
       type: isQr ? "qr" : el.type === "shape" || el.type === "line" ? "shape" : variableKey ? "variable" : "text",
-      name: isQr ? "Verification QR Code" : variableKey ? `Dynamic: ${variableKey}` : `Text Layer ${index + 1}`,
+      name: isQr ? "Verification QR Code" : variableKey ? (VAR_DISPLAY_NAMES[variableKey] || `Dynamic: ${variableKey}`) : `Text Layer ${index + 1}`,
       content: isQr ? "{{verification_url}}" : content,
       variableKey,
       x: Math.round(centerXPct * 10) / 10,
