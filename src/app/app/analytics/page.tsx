@@ -443,7 +443,7 @@ export default function AnalyticsPage() {
         <KpiCard label="Certificates" value={stats.total_certificates ?? 0} change={changeLabel} changeUp={changeVal >= 0} sub="Total generated" icon={Award} iconColor="bg-indigo-50 text-indigo-600" sparklineValues={sparkCerts.length >= 2 ? sparkCerts : undefined} sparklineColor="#635BFF" loading={initialLoading} />
         <KpiCard label="Verifications" value={verifStats?.total_attempts ?? stats.verification_scans ?? 0} change={`${verifRatePct}% valid`} changeUp sub="QR + SHA-256 scans" icon={CheckCircle2} iconColor="bg-emerald-50 text-emerald-600" sparklineValues={sparkVerif.length >= 2 ? sparkVerif : undefined} sparklineColor="#10B981" loading={initialLoading} />
         <KpiCard label="Emails Delivered" value={stats.emails_sent ?? 0} change={`${deliveryRatePct}% rate`} changeUp sub="Transactional delivery" icon={Mail} iconColor="bg-blue-50 text-blue-600" sparklineValues={sparkEmail.length >= 2 ? sparkEmail : undefined} sparklineColor="#3B82F6" loading={initialLoading} />
-        <KpiCard label="Active Credentials" value={stats.total_credentials ?? 0} change={certStats?.active !== undefined ? `${certStats.active} active` : "Verified"} changeUp sub="Certificates & credentials" icon={ShieldCheck} iconColor="bg-purple-50 text-purple-600" sparklineValues={sparkCreds.length >= 2 ? sparkCreds : undefined} sparklineColor="#8B5CF6" loading={initialLoading} />
+        <KpiCard label="Active Credentials" value={stats.total_credentials ?? 0} change={(certStats?.active ?? certStats?.active_count ?? stats?.kpis?.active_certificates?.value) !== undefined ? `${certStats?.active ?? certStats?.active_count ?? stats?.kpis?.active_certificates?.value} active` : "Verified"} changeUp sub="Certificates & credentials" icon={ShieldCheck} iconColor="bg-purple-50 text-purple-600" sparklineValues={sparkCreds.length >= 2 ? sparkCreds : undefined} sparklineColor="#8B5CF6" loading={initialLoading} />
       </div>
 
       {/* Main charts grid */}
@@ -534,8 +534,8 @@ export default function AnalyticsPage() {
       {/* Bottom stats row */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {[
-          { label: "Active Certificates", value: String(certStats?.active ?? stats.total_credentials ?? 0), sub: "Non-revoked issued credentials" },
-          { label: "Revoked Certificates", value: String(certStats?.revoked ?? 0), sub: "Cryptographically revoked records" },
+          { label: "Active Certificates", value: String(certStats?.active ?? certStats?.active_count ?? stats?.kpis?.active_certificates?.value ?? stats.total_credentials ?? 0), sub: "Non-revoked issued credentials" },
+          { label: "Revoked Certificates", value: String(certStats?.revoked ?? certStats?.revoked_count ?? stats?.kpis?.revoked_certificates?.value ?? 0), sub: "Cryptographically revoked records" },
           { label: "Total Storage Used", value: `${usedMb} MB`, sub: `${storagePct}% of plan storage quota` },
         ].map(({ label, value, sub }) => (
           <div key={label} className="bg-white rounded-2xl border border-[var(--color-border)] shadow-xs p-5">
